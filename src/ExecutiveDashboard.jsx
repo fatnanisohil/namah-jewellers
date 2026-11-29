@@ -110,12 +110,34 @@ export default function ExecutiveDashboard({ orders = [], onSelectOrder }) {
   }, [orders, statusFilter, salesFilter, karigarFilter, dateFrom, dateTo]);
 
   // Helper to check if an order is Overdue at Karigar
+  // Helper to check if an order is Overdue at Karigar (strictly excluding Packed, Ready, Delivered, Billed)
   const isOrderKarigarOverdue = (o) => {
-    const status = String(o.productStatus || o.orderStatus || o.status || '').toLowerCase();
-    const karigar = String(o.karigarName || '').trim();
-    if (!karigar || status === 'delivered' || status.includes('ready') || status.includes('received')) {
+    const status = String(
+      o.productStatus || o.orderStatus || o.status || o['Product Status'] || ''
+    ).trim().toLowerCase();
+
+    const karigar = String(o.karigarName || o['Karigar Name'] || '').trim();
+    if (!karigar || karigar === '--Not Assign--' || karigar.toLowerCase() === 'not assign') {
       return false;
     }
+
+    // Exclude any order that has already returned from Karigar (Packed, Ready, Delivered, Billed, etc.)
+    const completedKeywords = [
+      'delivered',
+      'packed',
+      'ready',
+      'received',
+      'billed',
+      'complete',
+      'cancel',
+      'dispatched',
+      'in showroom',
+      'stock'
+    ];
+    if (completedKeywords.some(kw => status.includes(kw))) {
+      return false;
+    }
+
     const kDodDt = parseSheetDate(o.karigarDod || o.karigarDeliveryDate || o['Karigar DOD']);
     return kDodDt ? kDodDt < todayMidnight : false;
   };
