@@ -891,14 +891,44 @@ export default function App() {
   };
 
   const buildConsolidatedCustomerMessage = (clientOrOrders, maybeOrders) => {
-    const clientOrders = Array.isArray(clientOrOrders)
-      ? clientOrOrders
-      : Array.isArray(maybeOrders)
-      ? maybeOrders
-      : clientOrOrders?.orders || [];
+    let clientOrders = [];
 
-    const first = clientOrders[0] || clientOrOrders || {};
-    const customerName = first.customerName || clientOrOrders?.name || 'Valued Customer';
+    if (Array.isArray(clientOrOrders)) {
+      clientOrders = clientOrOrders;
+    } else if (Array.isArray(maybeOrders)) {
+      clientOrders = maybeOrders;
+    } else if (clientOrOrders && typeof clientOrOrders === 'object') {
+      // Check common property names on the CRM client object
+      const candidateArray =
+        clientOrOrders.orders ||
+        clientOrOrders.history ||
+        clientOrOrders.items ||
+        clientOrOrders.orderList ||
+        clientOrOrders.purchases ||
+        Object.values(clientOrOrders).find(v => Array.isArray(v));
+
+      if (Array.isArray(candidateArray)) {
+        clientOrders = candidateArray;
+      } else {
+        // Fallback: match from main orders list by customer name or phone
+        const targetName = String(clientOrOrders.customerName || clientOrOrders.name || '').trim().toLowerCase();
+        const targetPhone = String(clientOrOrders.contactNumber || clientOrOrders.phone || clientOrOrders.contact || '').trim();
+        clientOrders = (orders || []).filter(o => {
+          const oName = String(o.customerName || '').trim().toLowerCase();
+          const oPhone = String(o.contactNumber || o.phone || '').trim();
+          return (targetName && oName === targetName) || (targetPhone && targetPhone.length >= 5 && oPhone === targetPhone);
+        });
+      }
+    } else if (typeof clientOrOrders === 'string') {
+      const targetName = clientOrOrders.trim().toLowerCase();
+      clientOrders = (orders || []).filter(o => String(o.customerName || '').trim().toLowerCase() === targetName);
+    }
+
+    const first = clientOrders[0] || (typeof clientOrOrders === 'object' ? clientOrOrders : {}) || {};
+    const customerName =
+      (typeof clientOrOrders === 'object' ? (clientOrOrders.name || clientOrOrders.customerName) : '') ||
+      first.customerName ||
+      'Valued Customer';
 
     let msg = `*NAMAH JEWELLERS — ORDER SUMMARY*\n`;
     msg += `👤 *Customer:* ${customerName}\n`;
