@@ -890,6 +890,39 @@ export default function App() {
     return msg;
   };
 
+  const buildConsolidatedCustomerMessage = (clientOrOrders, maybeOrders) => {
+    const clientOrders = Array.isArray(clientOrOrders)
+      ? clientOrOrders
+      : Array.isArray(maybeOrders)
+      ? maybeOrders
+      : clientOrOrders?.orders || [];
+
+    const first = clientOrders[0] || clientOrOrders || {};
+    const customerName = first.customerName || clientOrOrders?.name || 'Valued Customer';
+
+    let msg = `*NAMAH JEWELLERS — ORDER SUMMARY*\n`;
+    msg += `👤 *Customer:* ${customerName}\n`;
+    msg += `📦 *Total Orders:* ${clientOrders.length}\n`;
+    msg += `━━━━━━━━━━━━━━━━━━━━\n`;
+
+    clientOrders.forEach((item, idx) => {
+      const status = item.productStatus || item.orderStatus || item.status || 'Under Process';
+      const dod = extractDateOnly(item.promisedDeliveryDate || item.clientDod);
+      const goldWt = item['Gold Weight(g)'] || item.goldWeight || '';
+      const diamondWt = item['Diamond Weight(ct)'] || item.diamondWeight || '';
+
+      msg += `\n*${idx + 1}. ${item.jewelleryItem || 'Jewellery Item'}*`;
+      if (item.orderSheetNo) msg += ` (Sheet: ${item.orderSheetNo})`;
+      msg += `\n   • Purity: ${item.purity || '-'} | Status: ${status}`;
+      if (goldWt) msg += `\n   • Est. Gold: ${goldWt}g`;
+      if (diamondWt) msg += ` | Diamond: ${diamondWt}ct`;
+      if (dod && dod !== 'N/A') msg += `\n   • Promised DOD: ${dod}`;
+    });
+
+    msg += `\n\nThank you for choosing *Namah Jewellers*! ✨`;
+    return msg;
+  };
+
   const [sharingSlip, setSharingSlip] = useState(false);
 
   const createCombinedKarigarCardBlob = async (order, imageBlob) => {
