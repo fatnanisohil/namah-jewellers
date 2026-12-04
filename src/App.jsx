@@ -4755,14 +4755,14 @@ export default function App() {
                 <label className="block text-slate-300 mb-1">Select Karigar *</label>
                 <select name="karigarName" required className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white cursor-pointer">
                   <option value="">-- Choose Karigar --</option>
-                  <option value="Suraj Karigar">Suraj Karigar</option>
-                  <option value="Ramesh Jewels">Ramesh Jewels</option>
-                  <option value="Arjun Casting">Arjun Casting</option>
-                  <option value="Dinesh Polki">Dinesh Polki</option>
-                  <option value="Vikas Kundan">Vikas Kundan</option>
-                  <option value="Sandeep Diamond Setter">Sandeep Diamond Setter</option>
-                  <option value="Naresh Gold Smith">Naresh Gold Smith</option>
-                  <option value="Mahesh Chain Maker">Mahesh Chain Maker</option>
+                  <option value="CHANCHAL">CHANCHAL</option>
+                  <option value="SS">SS</option>
+                  <option value="RRR">RRR</option>
+                  <option value="SARYU">SARYU</option>
+                  <option value="GHOSH GHAT">GHOSH GHAT</option>
+                  <option value="MULLA JI">MULLA JI</option>
+                  <option value="MANNAT">MANNAT</option>
+                  <option value="MADHU JEWELLERS">MADHU JEWELLERS</option>
                   <option value="Ravi Bangle Specialist">Ravi Bangle Specialist</option>
                   <option value="Pankaj Engraving">Pankaj Engraving</option>
                 </select>
