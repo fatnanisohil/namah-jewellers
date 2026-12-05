@@ -6,3 +6,11 @@ body {
   color: #f8fafc;
   font-family: system-ui, -apple-system, sans-serif;
 }
+
+@media screen and (max-width: 768px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
