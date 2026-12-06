@@ -4776,7 +4776,25 @@ export default function App() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-400 mb-1">Karigar Name *</label>
-                  <input type="text" name="karigarName" required placeholder="e.g. Vijay Karigar" className="w-full bg-[#111318] border border-slate-800 rounded-lg px-3 py-2 text-slate-200" />
+                  <select
+                    name="karigarName"
+                    required
+                    defaultValue=""
+                    className="w-full bg-[#111318] border border-slate-800 rounded-lg px-3 py-2 text-slate-200 cursor-pointer"
+                  >
+                    <option value="" disabled>Select Karigar</option>
+                    {Array.from(
+                      new Set(
+                        orders
+                          .map(o => (o.karigarName || '').trim())
+                          .filter(Boolean)
+                      )
+                    )
+                      .sort()
+                      .map(kName => (
+                        <option key={kName} value={kName}>{kName}</option>
+                      ))}
+                  </select>
                 </div>
                 <div>
                   <label className="block text-slate-400 mb-1">Karigar DOD *</label>
