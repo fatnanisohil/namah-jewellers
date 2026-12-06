@@ -28,14 +28,14 @@ import {
   ChevronDown,
   Bell,
   Trash2,
-  Calendar,
-  Coins
+  Calendar
 } from 'lucide-react';
 
 import html2pdf from 'html2pdf.js';
 
 const GOOGLE_SHEETS_API_URL = "https://script.google.com/macros/s/AKfycbzCUr7rdM-mOJ0xw9llzwPhO3aszIvC_FtJLNZ1ebWWoUUQ3qltPFTmrfHAJuZQsu1iWA/exec";
 
+// Salesperson Phone Directory Lookup
 const SALESPERSON_NUMBERS = {
   'Sohil': '9999629792',
   'Mohit': '9217714556',
@@ -48,6 +48,7 @@ const SALESPERSON_NUMBERS = {
 
 const ORDER_DEPARTMENT_NUMBER = '9217403206'; // Amardeep & Gautam
 
+// Jewellery Items Dropdown List
 const JEWELLERY_ITEMS_LIST = [
   'BANGLES',
   'BRACELET',
@@ -63,16 +64,19 @@ const JEWELLERY_ITEMS_LIST = [
   'TEEKA'
 ];
 
+// Proper Case text helper function
 const toProperCase = (str) => {
   if (!str || typeof str !== 'string') return str;
   return str.toLowerCase().replace(/\b\w/g, (char) => char.toUpperCase());
 };
 
+// Normalize text for strict 5-field matching (treats empty and 'NA' consistently)
 const normField = (val) => {
   const s = String(val ?? '').trim().toUpperCase();
   return s === 'NA' || s === 'N/A' || s === '-' ? '' : s;
 };
 
+// Normalize phone numbers to last 10 digits (or empty if NA)
 const normPhone = (val) => {
   const clean = normField(val);
   if (!clean) return '';
@@ -80,6 +84,7 @@ const normPhone = (val) => {
   return digits.length >= 10 ? digits.slice(-10) : digits;
 };
 
+// Extract Google Drive File ID from any Drive link format
 const extractDriveFileId = (rawUrl) => {
   if (!rawUrl || typeof rawUrl !== 'string') return '';
   if (rawUrl.includes('/file/d/')) {
@@ -94,6 +99,7 @@ const extractDriveFileId = (rawUrl) => {
   return '';
 };
 
+// Reliable Google Drive Image Component with Automatic Fallbacks
 const DriveImage = ({ order, size = 'w200', alt = '', className = '', onClick, placeholderText = 'Product' }) => {
   const [fallbackStep, setFallbackStep] = useState(0);
 
@@ -149,18 +155,6 @@ const DriveImage = ({ order, size = 'w200', alt = '', className = '', onClick, p
 };
 
 export default function App() {
-  // Portal Mode: 'ADMIN' | 'ORDER_PERSON' | 'SALESPERSON'
-  const [portalView, setPortalView] = useState(() => {
-    return localStorage.getItem('namah_portal_view') || 'ADMIN';
-  });
-
-  // Global Daily 24KT Gold Rate state
-  const [dailyGoldRate, setDailyGoldRate] = useState(() => {
-    return localStorage.getItem('namah_daily_gold_rate') || '78500';
-  });
-  const [isEditingGoldRate, setIsEditingGoldRate] = useState(false);
-  const [tempGoldRateInput, setTempGoldRateInput] = useState(dailyGoldRate);
-
   const [showNewBI, setShowNewBI] = useState(false);
   const [activeTab, setActiveTab] = useState('orders');
   const [karigarSubTab, setKarigarSubTab] = useState('Amardeep');
@@ -171,8 +165,10 @@ export default function App() {
   const [karigarTimelineTab, setKarigarTimelineTab] = useState('ALL');
   const [previewImage, setPreviewImage] = useState(null);
   
+  // Audit Tab Search State
   const [auditSearchSheetNo, setAuditSearchSheetNo] = useState('');
 
+  // Reminders state synced from Google Sheets (Reminders tab)
   const [reminders, setReminders] = useState([]);
   const [showAddReminderModal, setShowAddReminderModal] = useState(false);
   const [reminderTitleInput, setReminderTitleInput] = useState('');
@@ -180,6 +176,7 @@ export default function App() {
   const [reminderTargetExec, setReminderTargetExec] = useState('Amardeep');
   const [reminderSetByInput, setReminderSetByInput] = useState('Sohil');
 
+  // Advanced Export Modal States (Orders Tab)
   const [showExportModal, setShowExportModal] = useState(false);
   const [exportStartDate, setExportStartDate] = useState('');
   const [exportEndDate, setExportEndDate] = useState('');
@@ -187,6 +184,7 @@ export default function App() {
   const [exportExecutive, setExportExecutive] = useState('ALL');
   const [exportStatus, setExportStatus] = useState('ALL');
 
+  // Advanced Export Modal States (Dashboard Master List)
   const [showMasterExportModal, setShowMasterExportModal] = useState(false);
   const [masterExportStartDate, setMasterExportStartDate] = useState('');
   const [masterExportEndDate, setMasterExportEndDate] = useState('');
@@ -225,9 +223,11 @@ export default function App() {
   const [filterStartDate, setFilterStartDate] = useState('');
   const [filterEndDate, setFilterEndDate] = useState('');
 
+  // OFF Orders specific Filters State
   const [offOrdersExecutiveFilter, setOffOrdersExecutiveFilter] = useState('ALL');
   const [offOrdersSalesFilter, setOffOrdersSalesFilter] = useState('ALL');
 
+  // Dashboard specific local cross-filtering states
   const [dashboardSalesFilter, setDashboardSalesFilter] = useState('ALL');
   const [dashboardExecFilter, setDashboardExecFilter] = useState('ALL');
   const [dashboardStatusFilter, setDashboardStatusFilter] = useState('ALL');
@@ -238,6 +238,7 @@ export default function App() {
   const [whatsappModalData, setWhatsappModalData] = useState(null);
   const [selectedCustomerCRM, setSelectedCustomerCRM] = useState(null);
 
+  // Success popup after submitting an item
   const [submittedOrderSuccessModal, setSubmittedOrderSuccessModal] = useState(false);
   const [lastSubmittedOrderData, setLastSubmittedOrderData] = useState(null);
 
@@ -259,7 +260,7 @@ export default function App() {
     colorStone: '',
     size: '',
     purity: '',
-    goldRate: dailyGoldRate,
+    goldRate: '',
     advanceAmount: '',
     orderDescription: '',
     orderTakenDate: new Date().toISOString().split('T')[0],
@@ -268,25 +269,7 @@ export default function App() {
     specialRemarks: ''
   });
 
-  // Keep formData.goldRate synced with dailyGoldRate when form is empty
-  useEffect(() => {
-    localStorage.setItem('namah_daily_gold_rate', dailyGoldRate);
-    setFormData(prev => ({ ...prev, goldRate: prev.goldRate || dailyGoldRate }));
-  }, [dailyGoldRate]);
-
-  // Switch active tab safely when changing Portal View
-  const handleSwitchPortal = (targetPortal) => {
-    setPortalView(targetPortal);
-    localStorage.setItem('namah_portal_view', targetPortal);
-    if (targetPortal === 'ADMIN') {
-      setActiveTab('dashboard');
-    } else if (targetPortal === 'ORDER_PERSON') {
-      setActiveTab('orders');
-    } else if (targetPortal === 'SALESPERSON') {
-      setActiveTab('new-order');
-    }
-  };
-
+  // Custom Searchable Dropdown state for Jewellery Item
   const [jewelleryDropdownOpen, setJewelleryDropdownOpen] = useState(false);
   const [jewellerySearchText, setJewellerySearchText] = useState('');
   const jewelleryDropdownRef = useRef(null);
@@ -353,8 +336,12 @@ export default function App() {
     return rawUrl;
   };
 
+  // Strictly match an order using all 5 fields:
+  // Order Sheet, Customer Name, Contact Number, Tag Number, and Jewellery Item
   const isSameOrderRow = (a, b) => {
     if (!a || !b) return false;
+
+    // 1. Exact rowIndex match if both objects come from Google Sheets
     if (a.rowIndex && b.rowIndex && Number(a.rowIndex) === Number(b.rowIndex)) {
       return true;
     }
@@ -379,12 +366,16 @@ export default function App() {
     const itemB = normField(b.jewelleryItem);
     const sameItem = itemA === itemB;
 
+    // Full 5-field match
     if (sameCust && samePhone && sameTag && sameItem) {
       return true;
     }
+
+    // Safe fallback if one side omitted contactNumber when both have sheet + customer + tag + item
     if (sameCust && sameTag && sameItem && (!phoneA || !phoneB)) {
       return true;
     }
+
     return false;
   };
 
@@ -477,16 +468,8 @@ export default function App() {
     localStorage.setItem('namah_user_name', currentUserName);
   }, [isLoggedIn, currentUserRole, currentUserName]);
 
-  // Role-aware authorization rules
-  const isAuthorizedToEdit =
-    portalView !== 'SALESPERSON' &&
-    isLoggedIn &&
-    (currentUserRole === 'Senior Admin (Admin)' || currentUserRole === 'Admin' || currentUserRole === 'Order Processing');
-
-  const isAdminUser =
-    portalView === 'ADMIN' &&
-    isLoggedIn &&
-    (currentUserRole === 'Senior Admin (Admin)' || currentUserRole === 'Admin');
+  const isAuthorizedToEdit = isLoggedIn && (currentUserRole === 'Senior Admin (Admin)' || currentUserRole === 'Admin' || currentUserRole === 'Order Processing');
+  const isAdminUser = isLoggedIn && (currentUserRole === 'Senior Admin (Admin)' || currentUserRole === 'Admin');
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
@@ -508,15 +491,6 @@ export default function App() {
         setIsLoggedIn(true);
         setShowLoginModal(false);
         setLoginPinInput('');
-
-        // Automatically switch portal view based on logged-in role
-        if (result.role === 'Senior Admin (Admin)' || result.role === 'Admin') {
-          handleSwitchPortal('ADMIN');
-        } else if (result.role === 'Order Processing') {
-          handleSwitchPortal('ORDER_PERSON');
-        } else {
-          handleSwitchPortal('SALESPERSON');
-        }
       } else {
         alert("❌ Incorrect PIN or Username!");
       }
@@ -594,7 +568,6 @@ export default function App() {
 
     const submissionData = {
       ...formData,
-      goldRate: formData.goldRate || dailyGoldRate,
       jewelleryItem: finalJewelleryItem,
       productImageLink: formData.imageBase64 || formData.imagePreviewLocal || '',
       _localTimestamp: Date.now()
@@ -708,7 +681,7 @@ export default function App() {
       colorStone: '',
       size: '',
       purity: '',
-      goldRate: dailyGoldRate,
+      goldRate: '',
       advanceAmount: '',
       orderDescription: '',
       orderTakenDate: new Date().toISOString().split('T')[0],
@@ -901,19 +874,18 @@ export default function App() {
       listToExport = listToExport.filter(o => matchesStatusFilter(o, exportStatus));
     }
 
-    const headers = "Order Sheet,Customer Name,Sales Person,Order Person,Gold Rate 24KT,Color Stone,Advance Amount,DOD (Promised),Product Status,Daily Remarks\n";
+    const headers = "Order Sheet,Customer Name,Sales Person,Order Person,Color Stone,Advance Amount,DOD (Promised),Product Status,Daily Remarks\n";
     const rows = listToExport.map(o => {
       const sheetNo = `"${(o.orderSheetNo || '').replace(/"/g, '""')}"`;
       const custName = `"${(o.customerName || '').replace(/"/g, '""')}"`;
       const salesP = `"${(o.salesPerson || '').replace(/"/g, '""')}"`;
       const orderP = `"${(o.orderPerson || '').replace(/"/g, '""')}"`;
-      const gRate = `"${String(o.goldRate || '').replace(/"/g, '""')}"`;
       const cStone = `"${(o.colorStone || '').replace(/"/g, '""')}"`;
       const adv = `"${String(o.advanceAmount || '').replace(/"/g, '""')}"`;
       const dod = `"${formatDDMM(o.deliveryDate).replace(/"/g, '""')}"`;
       const status = `"${(o.productStatus || '--Not Assign--').replace(/"/g, '""')}"`;
       const remarks = `"${(o.dailyRemarks || '').replace(/"/g, '""')}"`;
-      return `${sheetNo},${custName},${salesP},${orderP},${gRate},${cStone},${adv},${dod},${status},${remarks}`;
+      return `${sheetNo},${custName},${salesP},${orderP},${cStone},${adv},${dod},${status},${remarks}`;
     }).join("\n");
 
     const blob = new Blob([headers + rows], { type: 'text/csv;charset=utf-8;' });
@@ -1003,14 +975,13 @@ export default function App() {
 
     clientOrders.forEach((item, idx) => {
       const status = item.productStatus || item.orderStatus || item.status || 'Under Process';
-      const dod = extractDateOnly(item.promisedDeliveryDate || item.clientDod || item.deliveryDate);
+      const dod = extractDateOnly(item.promisedDeliveryDate || item.clientDod);
       const goldWt = item['Gold Weight(g)'] || item.goldWeight || '';
       const diamondWt = item['Diamond Weight(ct)'] || item.diamondWeight || '';
 
       msg += `\n*${idx + 1}. ${item.jewelleryItem || 'Jewellery Item'}*`;
       if (item.orderSheetNo) msg += ` (Sheet: ${item.orderSheetNo})`;
       msg += `\n   • Purity: ${item.purity || '-'} | Status: ${status}`;
-      if (item.goldRate) msg += `\n   • 24KT Gold Rate: ₹${item.goldRate}`;
       if (goldWt) msg += `\n   • Est. Gold: ${goldWt}g`;
       if (diamondWt) msg += ` | Diamond: ${diamondWt}ct`;
       if (dod && dod !== 'N/A') msg += `\n   • Promised DOD: ${dod}`;
@@ -1021,6 +992,80 @@ export default function App() {
   };
 
   const [sharingSlip, setSharingSlip] = useState(false);
+
+  const createCombinedKarigarCardBlob = async (order, imageBlob) => {
+    const canvas = document.createElement('canvas');
+    const width = 1080;
+    const height = 640;
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#111318';
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(16, 16, width - 32, height - 32);
+
+    ctx.fillStyle = '#181b22';
+    ctx.fillRect(22, 22, width - 44, 76);
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = 'bold 30px sans-serif';
+    ctx.fillText('NAMAH JEWELLERS — KARIGAR WORK ORDER', 44, 70);
+
+    const imgX = 44;
+    const imgY = 122;
+    const imgSize = 470;
+    ctx.fillStyle = '#1e222b';
+    ctx.fillRect(imgX, imgY, imgSize, imgSize);
+
+    if (imageBlob) {
+      const imgBitmap = await createImageBitmap(imageBlob);
+      const scale = Math.min(imgSize / imgBitmap.width, imgSize / imgBitmap.height);
+      const drawW = imgBitmap.width * scale;
+      const drawH = imgBitmap.height * scale;
+      const offsetX = imgX + (imgSize - drawW) / 2;
+      const offsetY = imgY + (imgSize - drawH) / 2;
+      ctx.drawImage(imgBitmap, offsetX, offsetY, drawW, drawH);
+    } else {
+      ctx.fillStyle = '#64748b';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText('No Product Photo', imgX + 130, imgY + 240);
+    }
+
+    const fullOrder = (orders || []).find(o => isSameOrderRow(o, order)) || order;
+
+    const lines = [
+      ['Order Sheet:', fullOrder.orderSheetNo || 'N/A', '#fbbf24'],
+      ['Jewellery Item:', fullOrder.jewelleryItem || 'N/A', '#ffffff'],
+      ['Tag Number:', fullOrder.tagNumber || 'N/A', '#e2e8f0'],
+      ['Karigar:', fullOrder.karigarName || 'N/A', '#34d399'],
+      ['Gold Weight:', (fullOrder['Gold Weight(g)'] || fullOrder.goldWeight) ? `${fullOrder['Gold Weight(g)'] || fullOrder.goldWeight}g` : '-', '#e2e8f0'],
+      ['Diamond Wt:', (fullOrder['Diamond Weight(ct)'] || fullOrder.diamondWeight) ? `${fullOrder['Diamond Weight(ct)'] || fullOrder.diamondWeight}ct` : '-', '#e2e8f0'],
+      ['Color Stone:', fullOrder.colorStone || '-', '#e2e8f0'],
+      ['Purity / Tone:', `${fullOrder.purity || '-'}  |  ${fullOrder.colorTone || '-'}`, '#e2e8f0'],
+      ['Size:', fullOrder.size || '-', '#e2e8f0'],
+      ['Karigar DOD:', String(fullOrder.karigarDod || '').split('T')[0] || 'N/A', '#f87171'],
+      ['Description:', fullOrder.orderDescription || '-', '#cbd5e1']
+    ];
+
+    let textX = 545;
+    let textY = 152;
+    lines.forEach(([label, value, color]) => {
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText(label, textX, textY);
+
+      ctx.fillStyle = color;
+      ctx.font = 'bold 22px sans-serif';
+      const cleanVal = String(value).slice(0, 32);
+      ctx.fillText(cleanVal, textX + 155, textY);
+      textY += 42;
+    });
+
+    return await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  };
 
   const handleShareKarigarSlip = async (order) => {
     setSharingSlip(true);
@@ -1201,7 +1246,7 @@ export default function App() {
             <td style="width: 46%; padding-top: 12px; vertical-align: bottom; text-align: left;">
               <div style="border: 1px solid #d97706; background: #fffbeb; padding: 7px 12px 10px 12px; border-radius: 4px; line-height: 1.65;">
                 <div style="font-weight: 900; color: #92400e; text-decoration: underline; margin-bottom: 2px;">MANDATORY</div>
-                <div>1. Gold Rate 24KT (Charged): ${firstOrder.goldRate ? `<strong>₹${firstOrder.goldRate}</strong>` : (dailyGoldRate ? `<strong>₹${dailyGoldRate}</strong>` : '_______________')}</div>
+                <div>1. Gold Rate 24KT (Charged): ${firstOrder.goldRate ? `<strong>₹${firstOrder.goldRate}</strong>` : '_______________'}</div>
                 <div>2. Order By: <strong>${salesPersonName}</strong></div>
                 <div>3. In File of: <strong>${firstOrder.orderPerson || 'Namah Jewellers'}</strong></div>
               </div>
@@ -1247,13 +1292,55 @@ export default function App() {
 
   const orderBookAudits = useMemo(() => {
     const bookRanges = [
-      { name: 'Yogita', books: [{ start: 8151, end: 8225 }, { start: 7476, end: 7550 }, { start: 7401, end: 7475 }, { start: 8376, end: 8450 }] },
-      { name: 'Hema', books: [{ start: 8226, end: 8300 }, { start: 7776, end: 7850 }] },
-      { name: 'Sohil', books: [{ start: 7626, end: 7700 }] },
-      { name: 'Mohit', books: [{ start: 7551, end: 7625 }] },
-      { name: 'Akansha', books: [{ start: 8451, end: 8525 }, { start: 7701, end: 7775 }, { start: 7251, end: 7325 }, { start: 8301, end: 8375 }] },
-      { name: 'Deepika', books: [{ start: 8526, end: 8600 }] },
-      { name: 'Ziya', books: [{ start: 7101, end: 7175 }] }
+      { 
+        name: 'Yogita', 
+        books: [
+          { start: 8151, end: 8225 },
+          { start: 7476, end: 7550 },
+          { start: 7401, end: 7475 },
+          { start: 8376, end: 8450 }           
+        ] 
+      },
+      { 
+        name: 'Hema', 
+        books: [
+          { start: 8226, end: 8300 },
+          { start: 7776, end: 7850 }
+        ] 
+      },
+      { 
+        name: 'Sohil', 
+        books: [
+          { start: 7626, end: 7700 }
+        ] 
+      },
+      { 
+        name: 'Mohit', 
+        books: [
+          { start: 7551, end: 7625 }
+        ] 
+      },
+      { 
+        name: 'Akansha', 
+        books: [
+          { start: 8451, end: 8525 },
+          { start: 7701, end: 7775 },
+          { start: 7251, end: 7325 },
+          { start: 8301, end: 8375 }
+        ] 
+      },
+      { 
+        name: 'Deepika', 
+        books: [
+          { start: 8526, end: 8600 }
+        ] 
+      },
+      { 
+        name: 'Ziya', 
+        books: [
+          { start: 7101, end: 7175 }
+        ] 
+      }
     ];
 
     const auditResults = {};
@@ -1412,117 +1499,8 @@ export default function App() {
     });
   }, [baseFilteredOrdersForStats, filterStatus]);
 
-  // Define visible navigation tabs per Portal
-  const navTabs = useMemo(() => {
-    if (portalView === 'ADMIN') {
-      return [
-        { id: 'dashboard', label: 'Dashboard', icon: Sparkles },
-        { id: 'orders', label: 'Orders', icon: Layers },
-        { id: 'off-orders', label: `OFF Orders (${offOrders.length})`, icon: PowerOff },
-        { id: 'crm', label: 'CRM', icon: Users },
-        { id: 'karigar', label: `Karigar (${activeKarigarOrders.length})`, icon: Send },
-        { id: 'audit', label: 'Book Audit', icon: AlertTriangle }
-      ];
-    }
-    if (portalView === 'ORDER_PERSON') {
-      return [
-        { id: 'orders', label: 'Orders', icon: Layers },
-        { id: 'off-orders', label: `OFF Orders (${offOrders.length})`, icon: PowerOff },
-        { id: 'karigar', label: `Karigar (${activeKarigarOrders.length})`, icon: Send },
-        { id: 'audit', label: 'Book Audit', icon: AlertTriangle }
-      ];
-    }
-    // SALESPERSON
-    return [
-      { id: 'new-order', label: 'New Order', icon: PlusCircle },
-      { id: 'orders', label: 'Orders', icon: Layers },
-      { id: 'crm', label: 'CRM', icon: Users },
-      { id: 'audit', label: 'Book Audit', icon: AlertTriangle }
-    ];
-  }, [portalView, offOrders.length, activeKarigarOrders.length]);
-
   return (
     <div className="min-h-screen bg-[#111318] text-slate-100 flex flex-col font-sans selection:bg-amber-500 selection:text-slate-950 pb-20 md:pb-0">
-      {/* 3-PORTAL SWITCHER BAR */}
-      <div className="bg-[#0c0e12] border-b border-slate-800/90 px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-1.5 bg-[#181b22] p-1 rounded-xl border border-slate-800">
-          <button
-            onClick={() => handleSwitchPortal('ADMIN')}
-            className={`px-3 py-1 rounded-lg font-extrabold transition-all cursor-pointer ${
-              portalView === 'ADMIN'
-                ? 'bg-amber-500 text-slate-950 shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            👑 Admin Portal
-          </button>
-          <button
-            onClick={() => handleSwitchPortal('ORDER_PERSON')}
-            className={`px-3 py-1 rounded-lg font-extrabold transition-all cursor-pointer ${
-              portalView === 'ORDER_PERSON'
-                ? 'bg-blue-500 text-slate-950 shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            🛠️ Order Person
-          </button>
-          <button
-            onClick={() => handleSwitchPortal('SALESPERSON')}
-            className={`px-3 py-1 rounded-lg font-extrabold transition-all cursor-pointer ${
-              portalView === 'SALESPERSON'
-                ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            💍 Salesperson
-          </button>
-        </div>
-
-        {/* LIVE 24KT GOLD RATE WIDGET */}
-        <div className="flex items-center gap-2 bg-amber-500/10 border border-amber-500/30 px-3 py-1 rounded-xl">
-          <Coins className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-          <span className="text-[11px] font-bold text-slate-300">24KT Gold Rate:</span>
-          {isEditingGoldRate ? (
-            <div className="flex items-center gap-1">
-              <input
-                type="number"
-                value={tempGoldRateInput}
-                onChange={(e) => setTempGoldRateInput(e.target.value)}
-                className="w-20 bg-[#111318] border border-amber-500 rounded px-1.5 py-0.5 text-xs font-black text-amber-300 focus:outline-none"
-                autoFocus
-              />
-              <button
-                onClick={() => {
-                  if (tempGoldRateInput.trim()) {
-                    setDailyGoldRate(tempGoldRateInput.trim());
-                    setFormData(prev => ({ ...prev, goldRate: tempGoldRateInput.trim() }));
-                  }
-                  setIsEditingGoldRate(false);
-                }}
-                className="bg-emerald-500 text-slate-950 px-2 py-0.5 rounded font-black text-[10px] cursor-pointer"
-              >
-                Save
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-1.5">
-              <strong className="text-amber-400 font-black text-xs">₹{Number(dailyGoldRate || 0).toLocaleString('en-IN')}/10g</strong>
-              {portalView === 'ADMIN' && (
-                <button
-                  onClick={() => {
-                    setTempGoldRateInput(dailyGoldRate);
-                    setIsEditingGoldRate(true);
-                  }}
-                  className="text-[10px] text-amber-300 underline hover:text-amber-200 cursor-pointer"
-                >
-                  Edit
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
       <header className="bg-[#181b22]/95 backdrop-blur-md border-b border-slate-800/80 px-3 sm:px-6 py-3 flex flex-col md:flex-row items-center justify-between sticky top-0 z-35 shadow-2xl gap-2.5">
         <div className="flex items-center justify-between w-full md:w-auto">
           <div className="flex items-center gap-2.5">
@@ -1539,7 +1517,7 @@ export default function App() {
               </h1>
               <p className="text-[10px] sm:text-[11px] font-medium text-slate-400 flex items-center gap-1.5">
                 <span className={`w-1.5 h-1.5 rounded-full ${isLoggedIn ? 'bg-emerald-400 animate-pulse' : 'bg-amber-500'}`}></span>
-                Portal: <strong className="text-amber-400">{portalView.replace('_', ' ')}</strong>
+                Mode: <strong className="text-amber-400 truncate max-w-[140px] sm:max-w-none">{isLoggedIn ? `${currentUserName} (${currentUserRole})` : 'View-Only'}</strong>
               </p>
             </div>
           </div>
@@ -1565,22 +1543,66 @@ export default function App() {
 
         {/* Desktop Top Navigation */}
         <nav className="hidden md:flex bg-[#111317] p-1.5 rounded-2xl border border-slate-800/80 shadow-inner overflow-x-auto justify-center">
-          {navTabs.map((tab) => {
-            const Icon = tab.icon;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                  activeTab === tab.id
-                    ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25 font-extrabold'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" /> {tab.label}
-              </button>
-            );
-          })}
+          <button
+            onClick={() => setActiveTab('dashboard')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === 'dashboard'
+                ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25 font-extrabold'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" /> Dashboard
+          </button>
+          <button
+            onClick={() => setActiveTab('orders')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === 'orders'
+                ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25 font-extrabold'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" /> Orders
+          </button>
+          <button
+            onClick={() => setActiveTab('off-orders')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === 'off-orders'
+                ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25 font-extrabold'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <PowerOff className="w-3.5 h-3.5" /> OFF Orders ({offOrders.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('crm')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === 'crm'
+                ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25 font-extrabold'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" /> CRM
+          </button>
+          <button
+            onClick={() => setActiveTab('karigar')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === 'karigar'
+                ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25 font-extrabold'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Send className="w-3.5 h-3.5" /> Karigar ({activeKarigarOrders.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('audit')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === 'audit'
+                ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25 font-extrabold'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5" /> Book Audit
+          </button>
         </nav>
 
         <div className="hidden md:flex items-center gap-3">
@@ -1609,30 +1631,65 @@ export default function App() {
       </header>
 
       {/* Fixed Mobile Bottom Navigation Bar */}
-      <nav
-        style={{ gridTemplateColumns: `repeat(${navTabs.length}, minmax(0, 1fr))` }}
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#181b22]/95 backdrop-blur-md border-t border-slate-800/90 px-1 py-1.5 grid gap-0.5 shadow-2xl"
-      >
-        {navTabs.map((tab) => {
-          const Icon = tab.icon;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold transition-all ${
-                activeTab === tab.id ? 'bg-amber-500/15 text-amber-400' : 'text-slate-400'
-              }`}
-            >
-              <Icon className="w-4 h-4 mb-0.5" />
-              <span className="truncate max-w-full px-1">{tab.label}</span>
-            </button>
-          );
-        })}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#181b22]/95 backdrop-blur-md border-t border-slate-800/90 px-1 py-1.5 grid grid-cols-6 gap-0.5 shadow-2xl">
+        <button
+          onClick={() => setActiveTab('dashboard')}
+          className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold transition-all ${
+            activeTab === 'dashboard' ? 'bg-amber-500/15 text-amber-400' : 'text-slate-400'
+          }`}
+        >
+          <Sparkles className="w-4 h-4 mb-0.5" />
+          <span>Dashboard</span>
+        </button>
+        <button
+          onClick={() => setActiveTab('orders')}
+          className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold transition-all ${
+            activeTab === 'orders' ? 'bg-amber-500/15 text-amber-400' : 'text-slate-400'
+          }`}
+        >
+          <Layers className="w-4 h-4 mb-0.5" />
+          <span>Orders</span>
+        </button>
+        <button
+          onClick={() => setActiveTab('off-orders')}
+          className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold transition-all relative ${
+            activeTab === 'off-orders' ? 'bg-amber-500/15 text-amber-400' : 'text-slate-400'
+          }`}
+        >
+          <PowerOff className="w-4 h-4 mb-0.5" />
+          <span>OFF ({offOrders.length})</span>
+        </button>
+        <button
+          onClick={() => setActiveTab('crm')}
+          className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold transition-all ${
+            activeTab === 'crm' ? 'bg-amber-500/15 text-amber-400' : 'text-slate-400'
+          }`}
+        >
+          <Users className="w-4 h-4 mb-0.5" />
+          <span>CRM</span>
+        </button>
+        <button
+          onClick={() => setActiveTab('karigar')}
+          className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold transition-all ${
+            activeTab === 'karigar' ? 'bg-amber-500/15 text-amber-400' : 'text-slate-400'
+          }`}
+        >
+          <Send className="w-4 h-4 mb-0.5" />
+          <span>Karigar ({activeKarigarOrders.length})</span>
+        </button>
+        <button
+          onClick={() => setActiveTab('audit')}
+          className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold transition-all ${
+            activeTab === 'audit' ? 'bg-amber-500/15 text-amber-400' : 'text-slate-400'
+          }`}
+        >
+          <AlertTriangle className="w-4 h-4 mb-0.5" />
+          <span>Audit</span>
+        </button>
       </nav>
 
       <main className="flex-1 p-3 sm:p-6 max-w-[1450px] w-full mx-auto space-y-5 sm:space-y-6">
-        {/* ALL EXISTING TAB VIEWS REMAIN IDENTICAL BELOW, WITH GOLD RATE DISPLAYED */}
-        {activeTab === 'dashboard' && portalView === 'ADMIN' && (
+        {activeTab === 'dashboard' && (
           <>
             <div className="flex items-center gap-2 mb-4">
               <button
