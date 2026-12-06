@@ -196,13 +196,17 @@ export default function App() {
     return localStorage.getItem('namah_logged_in') === 'true';
   });
   const [currentUserRole, setCurrentUserRole] = useState(() => {
-    return localStorage.getItem('namah_user_role') || 'Salesperson';
+    return localStorage.getItem('namah_user_role') || 'Guest';
+  });
+  const [currentUserPortal, setCurrentUserPortal] = useState(() => {
+    return localStorage.getItem('namah_user_portal') || 'GUEST';
   });
   const [currentUserName, setCurrentUserName] = useState(() => {
     return localStorage.getItem('namah_user_name') || 'Guest Viewer';
   });
-  
+
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [loginRoleCategory, setLoginRoleCategory] = useState('ADMIN'); // 'ADMIN' | 'ORDER_PERSON' | 'SALESPERSON'
   const [loginNameInput, setLoginNameInput] = useState('Admin');
   const [loginPinInput, setLoginPinInput] = useState('');
 
@@ -465,11 +469,17 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('namah_logged_in', isLoggedIn);
     localStorage.setItem('namah_user_role', currentUserRole);
+    localStorage.setItem('namah_user_portal', currentUserPortal);
     localStorage.setItem('namah_user_name', currentUserName);
-  }, [isLoggedIn, currentUserRole, currentUserName]);
+  }, [isLoggedIn, currentUserRole, currentUserPortal, currentUserName]);
 
-  const isAuthorizedToEdit = isLoggedIn && (currentUserRole === 'Senior Admin (Admin)' || currentUserRole === 'Admin' || currentUserRole === 'Order Processing');
-  const isAdminUser = isLoggedIn && (currentUserRole === 'Senior Admin (Admin)' || currentUserRole === 'Admin');
+  // 3-Tier Access Flags
+  const isAdminUser = isLoggedIn && (currentUserPortal === 'ADMIN' || currentUserRole === 'Admin');
+  const isOrderPerson = isLoggedIn && (currentUserPortal === 'ORDER_PERSON' || currentUserRole === 'Order Processing');
+  const isSalesPerson = isLoggedIn && (currentUserPortal === 'SALESPERSON' || currentUserRole === 'Salesperson');
+
+  // Admin & Order Person can assign karigars, toggle ON/OFF, and update statuses
+  const isAuthorizedToEdit = isAdminUser || isOrderPerson;
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
@@ -487,10 +497,16 @@ export default function App() {
 
       if (result.success) {
         setCurrentUserRole(result.role);
+        setCurrentUserPortal(result.portal);
         setCurrentUserName(result.name || loginNameInput);
         setIsLoggedIn(true);
         setShowLoginModal(false);
         setLoginPinInput('');
+
+        // Redirect Salesperson directly to Orders tab
+        if (result.portal === 'SALESPERSON') {
+          setActiveTab('orders');
+        }
       } else {
         alert("❌ Incorrect PIN or Username!");
       }
@@ -502,10 +518,13 @@ export default function App() {
 
   const handleLogout = () => {
     setIsLoggedIn(false);
-    setCurrentUserRole('Salesperson');
+    setCurrentUserRole('Guest');
+    setCurrentUserPortal('GUEST');
     setCurrentUserName('Guest Viewer');
+    setActiveTab('orders');
     localStorage.removeItem('namah_logged_in');
     localStorage.removeItem('namah_user_role');
+    localStorage.removeItem('namah_user_portal');
     localStorage.removeItem('namah_user_name');
   };
 
@@ -1543,16 +1562,21 @@ export default function App() {
 
         {/* Desktop Top Navigation */}
         <nav className="hidden md:flex bg-[#111317] p-1.5 rounded-2xl border border-slate-800/80 shadow-inner overflow-x-auto justify-center">
-          <button
-            onClick={() => setActiveTab('dashboard')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              activeTab === 'dashboard'
-                ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25 font-extrabold'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" /> Dashboard
-          </button>
+          {/* ADMIN ONLY: Dashboard */}
+          {isAdminUser && (
+            <button
+              onClick={() => setActiveTab('dashboard')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                activeTab === 'dashboard'
+                  ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25 font-extrabold'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" /> Dashboard
+            </button>
+          )}
+
+          {/* ALL ROLES: Orders (View) */}
           <button
             onClick={() => setActiveTab('orders')}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
@@ -1563,46 +1587,70 @@ export default function App() {
           >
             <Layers className="w-3.5 h-3.5" /> Orders
           </button>
-          <button
-            onClick={() => setActiveTab('off-orders')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              activeTab === 'off-orders'
-                ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25 font-extrabold'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <PowerOff className="w-3.5 h-3.5" /> OFF Orders ({offOrders.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('crm')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              activeTab === 'crm'
-                ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25 font-extrabold'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" /> CRM
-          </button>
-          <button
-            onClick={() => setActiveTab('karigar')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              activeTab === 'karigar'
-                ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25 font-extrabold'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Send className="w-3.5 h-3.5" /> Karigar ({activeKarigarOrders.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('audit')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              activeTab === 'audit'
-                ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25 font-extrabold'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <AlertTriangle className="w-3.5 h-3.5" /> Book Audit
-          </button>
+
+          {/* ALL LOGGED IN ROLES (including Salesperson): New Order Form */}
+          {isLoggedIn && (
+            <button
+              onClick={() => setActiveTab('new-order')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                activeTab === 'new-order'
+                  ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25 font-extrabold'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <PlusCircle className="w-3.5 h-3.5" /> New Order
+            </button>
+          )}
+
+          {/* ADMIN & ORDER PERSON ONLY */}
+          {isAuthorizedToEdit && (
+            <>
+              <button
+                onClick={() => setActiveTab('off-orders')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  activeTab === 'off-orders'
+                    ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25 font-extrabold'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <PowerOff className="w-3.5 h-3.5" /> OFF Orders ({offOrders.length})
+              </button>
+              <button
+                onClick={() => setActiveTab('crm')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  activeTab === 'crm'
+                    ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25 font-extrabold'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" /> CRM
+              </button>
+              <button
+                onClick={() => setActiveTab('karigar')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  activeTab === 'karigar'
+                    ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25 font-extrabold'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Send className="w-3.5 h-3.5" /> Karigar ({activeKarigarOrders.length})
+              </button>
+            </>
+          )}
+
+          {/* ADMIN ONLY: Book Audit */}
+          {isAdminUser && (
+            <button
+              onClick={() => setActiveTab('audit')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                activeTab === 'audit'
+                  ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25 font-extrabold'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <AlertTriangle className="w-3.5 h-3.5" /> Book Audit
+            </button>
+          )}
         </nav>
 
         <div className="hidden md:flex items-center gap-3">
@@ -4607,28 +4655,105 @@ export default function App() {
           <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-sm w-full p-6 space-y-5 shadow-2xl">
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
               <h3 className="text-base font-black text-amber-400 flex items-center gap-2">
-                <Lock className="w-5 h-5" /> Staff & Admin Login
+                <Lock className="w-5 h-5" /> Portal Login
               </h3>
               <button onClick={() => setShowLoginModal(false)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            {/* 3 Role Portal Selector Buttons */}
+            <div className="grid grid-cols-3 gap-1.5 bg-[#111318] p-1.5 rounded-xl border border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginRoleCategory('ADMIN');
+                  setLoginNameInput('Admin');
+                  setLoginPinInput('');
+                }}
+                className={`py-2 px-2 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                  loginRoleCategory === 'ADMIN'
+                    ? 'bg-amber-500 text-slate-950 shadow-md'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Admin
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginRoleCategory('ORDER_PERSON');
+                  setLoginNameInput('Amardeep');
+                  setLoginPinInput('');
+                }}
+                className={`py-2 px-2 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                  loginRoleCategory === 'ORDER_PERSON'
+                    ? 'bg-amber-500 text-slate-950 shadow-md'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Order Person
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginRoleCategory('SALESPERSON');
+                  setLoginNameInput('Sohil');
+                  setLoginPinInput('');
+                }}
+                className={`py-2 px-2 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                  loginRoleCategory === 'SALESPERSON'
+                    ? 'bg-amber-500 text-slate-950 shadow-md'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Sales Person
+              </button>
+            </div>
+
             <form onSubmit={handleLoginSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">Select Staff / Admin Account</label>
-                <select
-                  value={loginNameInput}
-                  onChange={(e) => setLoginNameInput(e.target.value)}
-                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500 cursor-pointer"
-                >
-                  <option value="Sohil">Sohil</option>
-                  <option value="Mohit">Mohit</option>
-                  <option value="Amardeep">Amardeep</option>
-                  <option value="Gautam">Gautam</option>
-                  <option value="Salesperson">Salesperson</option>
-                </select>
-              </div>
+              {loginRoleCategory === 'ADMIN' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">Account</label>
+                  <input
+                    type="text"
+                    readOnly
+                    value="Admin (Full Access)"
+                    className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-amber-400 font-bold"
+                  />
+                </div>
+              )}
+
+              {loginRoleCategory === 'ORDER_PERSON' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">Select Order Executive</label>
+                  <select
+                    value={loginNameInput}
+                    onChange={(e) => setLoginNameInput(e.target.value)}
+                    className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+                  >
+                    <option value="Amardeep">Amardeep</option>
+                    <option value="Gautam">Gautam</option>
+                  </select>
+                </div>
+              )}
+
+              {loginRoleCategory === 'SALESPERSON' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">Select Sales Person</label>
+                  <select
+                    value={loginNameInput}
+                    onChange={(e) => setLoginNameInput(e.target.value)}
+                    className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+                  >
+                    {['Sohil', 'Mohit', 'Hema', 'Akansha', 'Yogita', 'Deepika', 'Ziya'].map(sp => (
+                      <option key={sp} value={sp}>{sp}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">Enter PIN</label>
