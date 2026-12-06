@@ -84,6 +84,11 @@ const normPhone = (val) => {
   return digits.length >= 10 ? digits.slice(-10) : digits;
 };
 
+// Helper to check if orderType is AS IT IS (HM PENDING) NO CHANGE
+const isAsItIsHmPendingType = (orderType) => {
+  return String(orderType || '').trim().toUpperCase() === 'AS IT IS (HM PENDING) NO CHANGE';
+};
+
 // Extract Google Drive File ID from any Drive link format
 const extractDriveFileId = (rawUrl) => {
   if (!rawUrl || typeof rawUrl !== 'string') return '';
@@ -396,8 +401,16 @@ export default function App() {
             const rawAdvance = serverOrder.advanceAmount || serverOrder['Advance Amount'] || serverOrder.advance || localMatch?.advanceAmount || '';
             const rawGoldRate = serverOrder.goldRate || serverOrder['Gold Rate'] || serverOrder['Gold Rate 24KT'] || localMatch?.goldRate || '';
 
+            const resolvedOrderType = serverOrder.orderType || localMatch?.orderType || '';
+            const resolvedProductStatus =
+              isAsItIsHmPendingType(resolvedOrderType) &&
+              (!serverOrder.productStatus || String(serverOrder.productStatus).toLowerCase().includes('under process') || String(serverOrder.productStatus).toLowerCase().includes('not assign'))
+                ? 'Ready but bill pending'
+                : serverOrder.productStatus;
+
             return {
               ...serverOrder,
+              productStatus: resolvedProductStatus,
               customerName: toProperCase(serverOrder.customerName),
               jewelleryItem: toProperCase(serverOrder.jewelleryItem),
               karigarName: toProperCase(serverOrder.karigarName),
@@ -585,17 +598,21 @@ export default function App() {
       return;
     }
 
+    const isHmPending = isAsItIsHmPendingType(formData.orderType);
+    const initialStatus = isHmPending ? 'Ready but bill pending' : '';
+
     const submissionData = {
       ...formData,
       jewelleryItem: finalJewelleryItem,
       productImageLink: formData.imageBase64 || formData.imagePreviewLocal || '',
+      productStatus: initialStatus,
       _localTimestamp: Date.now()
     };
 
     const optimisticNewOrder = {
       ...submissionData,
-      isOn: false,
-      productStatus: '',
+      isOn: isHmPending ? true : false,
+      productStatus: initialStatus,
       placingStatus: false,
       karigarName: '',
       _fetchIndex: -999999,
@@ -791,6 +808,9 @@ export default function App() {
     }
 
     const data = new FormData(e.target);
+    const isHmPending = isAsItIsHmPendingType(selectedOrderForKarigar.orderType);
+    const resolvedStatus = isHmPending ? 'Ready but bill pending' : 'Under Process';
+
     const updatedOrder = {
       ...selectedOrderForKarigar,
       karigarName: data.get('karigarName'),
@@ -807,7 +827,7 @@ export default function App() {
       alterationDetails: data.get('alterationDetails'),
       placingStatus: true,
       isOn: true,
-      productStatus: 'Under Process'
+      productStatus: resolvedStatus
     };
 
     setOrders(prev => prev.map(o =>
@@ -834,7 +854,8 @@ export default function App() {
         size: updatedOrder.size || '',
         orderDescription: updatedOrder.orderDescription || '',
         karigarDod: extractDateOnly(updatedOrder.karigarDod) || '',
-        alterationDetails: updatedOrder.alterationDetails || ''
+        alterationDetails: updatedOrder.alterationDetails || '',
+        productStatus: resolvedStatus
       });
 
       await fetch(`${GOOGLE_SHEETS_API_URL}?${params.toString()}`, {
@@ -4569,27 +4590,7 @@ export default function App() {
                   value={reminderTitleInput}
                   onChange={(e) => setReminderTitleInput(e.target.value)}
                   className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-500"
-                  autoFocus
                 />
-              </div>
-
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1">Set By *</label>
-                <select
-                  value={reminderSetByInput}
-                  onChange={(e) => setReminderSetByInput(e.target.value)}
-                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-500 cursor-pointer"
-                >
-                  <option value="Sohil">Sohil</option>
-                  <option value="Mohit">Mohit</option>
-                  <option value="Hema">Hema</option>
-                  <option value="Akansha">Akansha</option>
-                  <option value="Yogita">Yogita</option>
-                  <option value="Deepika">Deepika</option>
-                  <option value="Ziya">Ziya</option>
-                  <option value="Amardeep">Amardeep</option>
-                  <option value="Gautam">Gautam</option>
-                </select>
               </div>
 
               <div>
@@ -4600,6 +4601,19 @@ export default function App() {
                   onChange={(e) => setReminderDateInput(e.target.value)}
                   className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-500"
                 />
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">Set By (Salesperson / Admin) *</label>
+                <select
+                  value={reminderSetByInput}
+                  onChange={(e) => setReminderSetByInput(e.target.value)}
+                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-amber-400 font-bold focus:outline-none focus:border-amber-500 cursor-pointer"
+                >
+                  {['Sohil', 'Mohit', 'Hema', 'Akansha', 'Yogita', 'Ziya', 'Deepika', 'Amardeep', 'Gautam'].map(person => (
+                    <option key={person} value={person} className="bg-[#181b22]">{person}</option>
+                  ))}
+                </select>
               </div>
             </div>
 
@@ -4613,29 +4627,29 @@ export default function App() {
               <button
                 onClick={async () => {
                   if (!reminderTitleInput.trim() || !reminderDateInput) {
-                    alert("Please enter both reminder note and due date.");
+                    alert("Please enter both a reminder note and a due date!");
                     return;
                   }
                   const newRem = {
-                    id: Date.now(),
+                    id: String(Date.now()),
                     executive: reminderTargetExec,
                     title: reminderTitleInput.trim(),
-                    setBy: reminderSetByInput,
-                    dueDate: reminderDateInput
+                    dueDate: reminderDateInput,
+                    setBy: reminderSetByInput
                   };
-                  setReminders(prev => [newRem, ...prev]);
+                  setReminders(prev => [...prev, newRem]);
                   setReminderTitleInput('');
                   setReminderDateInput('');
                   setShowAddReminderModal(false);
 
                   try {
                     const payload = new URLSearchParams();
-                    payload.append('action', 'saveReminder');
+                    payload.append('action', 'addReminder');
                     payload.append('id', newRem.id);
                     payload.append('executive', newRem.executive);
                     payload.append('title', newRem.title);
-                    payload.append('setBy', newRem.setBy);
                     payload.append('dueDate', newRem.dueDate);
+                    payload.append('setBy', newRem.setBy);
                     await fetch(GOOGLE_SHEETS_API_URL, { method: 'POST', body: payload });
                   } catch (err) {
                     console.error("Failed to save reminder to sheet:", err);
@@ -4652,87 +4666,60 @@ export default function App() {
 
       {showLoginModal && (
         <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex items-center justify-center p-4">
-          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-sm w-full p-6 space-y-5 shadow-2xl">
+          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-5 shadow-2xl">
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
-              <h3 className="text-base font-black text-amber-400 flex items-center gap-2">
-                <Lock className="w-5 h-5" /> Portal Login
+              <h3 className="text-base sm:text-lg font-black text-amber-400 flex items-center gap-2">
+                <Lock className="w-5 h-5" /> Namah Staff Portal Login
               </h3>
               <button onClick={() => setShowLoginModal(false)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* 3 Role Portal Selector Buttons */}
-            <div className="grid grid-cols-3 gap-1.5 bg-[#111318] p-1.5 rounded-xl border border-slate-800">
+            <div className="grid grid-cols-3 gap-1.5 bg-[#111317] p-1.5 rounded-xl border border-slate-800">
               <button
                 type="button"
-                onClick={() => {
-                  setLoginRoleCategory('ADMIN');
-                  setLoginNameInput('Admin');
-                  setLoginPinInput('');
-                }}
-                className={`py-2 px-2 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                onClick={() => { setLoginRoleCategory('ADMIN'); setLoginNameInput('Admin'); setLoginPinInput(''); }}
+                className={`py-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                   loginRoleCategory === 'ADMIN'
-                    ? 'bg-amber-500 text-slate-950 shadow-md'
+                    ? 'bg-amber-500 text-slate-950 shadow-md font-extrabold'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 Admin
               </button>
-
               <button
                 type="button"
-                onClick={() => {
-                  setLoginRoleCategory('ORDER_PERSON');
-                  setLoginNameInput('Amardeep');
-                  setLoginPinInput('');
-                }}
-                className={`py-2 px-2 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                onClick={() => { setLoginRoleCategory('ORDER_PERSON'); setLoginNameInput('Amardeep'); setLoginPinInput(''); }}
+                className={`py-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                   loginRoleCategory === 'ORDER_PERSON'
-                    ? 'bg-amber-500 text-slate-950 shadow-md'
+                    ? 'bg-amber-500 text-slate-950 shadow-md font-extrabold'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Order Person
+                Order Desk
               </button>
-
               <button
                 type="button"
-                onClick={() => {
-                  setLoginRoleCategory('SALESPERSON');
-                  setLoginNameInput('Sohil');
-                  setLoginPinInput('');
-                }}
-                className={`py-2 px-2 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                onClick={() => { setLoginRoleCategory('SALESPERSON'); setLoginNameInput('Sohil'); setLoginPinInput(''); }}
+                className={`py-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                   loginRoleCategory === 'SALESPERSON'
-                    ? 'bg-amber-500 text-slate-950 shadow-md'
+                    ? 'bg-amber-500 text-slate-950 shadow-md font-extrabold'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Sales Person
+                Salesperson
               </button>
             </div>
 
             <form onSubmit={handleLoginSubmit} className="space-y-4">
-              {loginRoleCategory === 'ADMIN' && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">Account</label>
-                  <input
-                    type="text"
-                    readOnly
-                    value="Admin (Full Access)"
-                    className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-amber-400 font-bold"
-                  />
-                </div>
-              )}
-
               {loginRoleCategory === 'ORDER_PERSON' && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">Select Order Executive</label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Select Order Executive</label>
                   <select
                     value={loginNameInput}
                     onChange={(e) => setLoginNameInput(e.target.value)}
-                    className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+                    className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white font-bold cursor-pointer focus:border-amber-500 focus:outline-none"
                   >
                     <option value="Amardeep">Amardeep</option>
                     <option value="Gautam">Gautam</option>
@@ -4742,45 +4729,43 @@ export default function App() {
 
               {loginRoleCategory === 'SALESPERSON' && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">Select Sales Person</label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Select Salesperson</label>
                   <select
                     value={loginNameInput}
                     onChange={(e) => setLoginNameInput(e.target.value)}
-                    className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+                    className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white font-bold cursor-pointer focus:border-amber-500 focus:outline-none"
                   >
-                    {['Sohil', 'Mohit', 'Hema', 'Akansha', 'Yogita', 'Deepika', 'Ziya'].map(sp => (
-                      <option key={sp} value={sp}>{sp}</option>
-                    ))}
+                    <option value="Sohil">Sohil</option>
+                    <option value="Mohit">Mohit</option>
+                    <option value="Hema">Hema</option>
+                    <option value="Akansha">Akansha</option>
+                    <option value="Yogita">Yogita</option>
+                    <option value="Deepika">Deepika</option>
+                    <option value="Ziya">Ziya</option>
                   </select>
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">Enter PIN</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Enter {loginRoleCategory === 'ADMIN' ? 'Admin' : loginNameInput} PIN
+                </label>
                 <input
                   type="password"
                   required
-                  placeholder="Enter access PIN..."
+                  placeholder="Enter Security PIN"
                   value={loginPinInput}
                   onChange={(e) => setLoginPinInput(e.target.value)}
-                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white tracking-widest focus:outline-none focus:border-amber-500"
+                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white text-center font-mono tracking-widest focus:border-amber-500 focus:outline-none"
                   autoFocus
                 />
               </div>
 
               <button
                 type="submit"
-                className="w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black py-2.5 rounded-xl text-sm transition-all shadow-lg shadow-amber-500/20 cursor-pointer"
+                className="w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black py-3 rounded-xl text-sm shadow-lg shadow-amber-500/20 cursor-pointer"
               >
-                Login Now
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowLoginModal(false)}
-                className="w-full text-slate-400 hover:text-slate-200 text-xs font-medium py-1.5 text-center cursor-pointer"
-              >
-                Continue as Guest (View-Only Mode)
+                Login as {loginRoleCategory === 'ADMIN' ? 'Admin' : loginNameInput}
               </button>
             </form>
           </div>
@@ -4788,208 +4773,48 @@ export default function App() {
       )}
 
       {submittedOrderSuccessModal && lastSubmittedOrderData && (
-        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex items-center justify-center p-4">
-          <div className="bg-[#181b22] border border-emerald-500/40 rounded-2xl max-w-md w-full p-6 space-y-5 shadow-2xl">
-            <div className="flex items-center gap-3 text-emerald-400 border-b border-slate-800 pb-4">
-              <div className="w-10 h-10 rounded-full bg-emerald-500/20 flex items-center justify-center shrink-0">
-                <CheckCircle2 className="w-6 h-6 text-emerald-400" />
-              </div>
-              <div>
-                <h3 className="text-base font-black text-white">Order Saved Successfully!</h3>
-                <p className="text-xs text-slate-400">Item recorded for {lastSubmittedOrderData.customerName}</p>
-              </div>
+        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-[#181b22] border border-emerald-500/40 rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-5 shadow-2xl text-center">
+            <div className="w-14 h-14 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center mx-auto text-emerald-400">
+              <CheckCircle2 className="w-8 h-8" />
             </div>
 
-            <div className="bg-[#111318] p-4 rounded-xl border border-slate-800 space-y-1.5 text-xs text-slate-300">
-              <p><span className="text-slate-400">Customer:</span> <strong className="text-amber-400">{lastSubmittedOrderData.customerName}</strong></p>
-              <p><span className="text-slate-400">Order Sheet:</span> <strong className="text-white">{lastSubmittedOrderData.orderSheetNo}</strong></p>
-              <p><span className="text-slate-400">Added Item:</span> <strong className="text-emerald-400">{lastSubmittedOrderData.jewelleryItem} ({lastSubmittedOrderData.tagNumber})</strong></p>
-              {lastSubmittedOrderData.goldRate && (
-                <p><span className="text-slate-400">Gold Rate (24KT):</span> <strong className="text-amber-300">₹{lastSubmittedOrderData.goldRate}</strong></p>
-              )}
-              {lastSubmittedOrderData.colorStone && (
-                <p><span className="text-slate-400">Color Stone:</span> <strong className="text-cyan-300">{lastSubmittedOrderData.colorStone}</strong></p>
-              )}
-              {lastSubmittedOrderData.advanceAmount && (
-                <p><span className="text-slate-400">Advance:</span> <strong className="text-emerald-400">₹{lastSubmittedOrderData.advanceAmount}</strong></p>
-              )}
+            <div className="space-y-1">
+              <h3 className="text-lg font-black text-emerald-400">Item Saved Successfully!</h3>
+              <p className="text-xs text-slate-300">
+                <strong className="text-amber-300">{lastSubmittedOrderData.jewelleryItem}</strong> has been added for <strong className="text-white">{lastSubmittedOrderData.customerName}</strong> (Sheet: {lastSubmittedOrderData.orderSheetNo}).
+              </p>
             </div>
 
-            <p className="text-xs text-slate-300 text-center font-medium">
-              Would you like to add another jewellery item for <strong className="text-amber-400">{lastSubmittedOrderData.customerName}</strong> under the same Order Sheet?
-            </p>
+            <div className="bg-[#111318] border border-slate-800 rounded-xl p-3 text-xs text-slate-400">
+              Does this customer have more items in this order?
+            </div>
 
-            <div className="flex flex-col gap-2.5 pt-2">
+            <div className="flex flex-col gap-2.5">
               <button
                 onClick={handleAddAnotherItemSameCustomer}
-                className="w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black py-3 rounded-xl text-xs transition-all shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black py-3 rounded-xl text-xs sm:text-sm shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 cursor-pointer"
               >
-                <PlusCircle className="w-4 h-4 text-slate-950" /> + Add Another Item (Same Customer)
+                <PlusCircle className="w-4 h-4" /> + Add Another Item for Same Customer
               </button>
 
               <button
                 onClick={handleFinishAddingItems}
                 className="w-full bg-[#222630] hover:bg-[#2c3240] text-slate-200 border border-slate-700 font-bold py-2.5 rounded-xl text-xs transition-all cursor-pointer"
               >
-                No, Finish & View Orders
+                Done & View Orders List
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {selectedOrderForKarigar && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-center border-b border-slate-800 pb-3">
-              <h3 className="text-base sm:text-lg font-bold text-amber-400">Place Order to Karigar</h3>
-              <button onClick={() => setSelectedOrderForKarigar(null)} className="text-slate-400 hover:text-white cursor-pointer">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleKarigarSubmit} className="space-y-4">
-              <div className="bg-[#111318] p-3.5 rounded-xl border border-slate-800 space-y-1 text-xs text-slate-300">
-                <p><span className="text-slate-400">Order Sheet:</span> <strong className="text-amber-400">{selectedOrderForKarigar.orderSheetNo}</strong></p>
-                <p><span className="text-slate-400">Jewellery Item:</span> <strong className="text-white">{selectedOrderForKarigar.jewelleryItem}</strong></p>
-                <p><span className="text-slate-400">Tag Number:</span> <strong className="text-white">{selectedOrderForKarigar.tagNumber}</strong></p>
-                <p><span className="text-slate-400">Customer Promised DOD:</span> <strong className="text-emerald-400">{formatDDMM(selectedOrderForKarigar.deliveryDate)}</strong></p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Select Karigar Name *</label>
-                <select name="karigarName" required defaultValue={selectedOrderForKarigar.karigarName || ''} className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-sm text-white cursor-pointer">
-                  <option value="" disabled>Select Karigar...</option>
-                  {[
-                    'AKHILESH PEROI',
-                    'SHARVAN PEROI',
-                    'CHANCHAL',
-                    'SS',
-                    'RRR',
-                    'SARYU',
-                    'GHOSH GHAT',
-                    'MULLA JI',
-                    'MANNAT',
-                    'MADHU JEWELLERS',
-                    'ARIHANT',
-                    'DAKSH',
-                    'DHARMA',
-                    'GA CHAIN',
-                    'SWARNANDA',
-                    'ANANTA',
-                    'ANIL POLKI',
-                    'HISSARIA',
-                    'KAYA',
-                    'SIDDHI VINAYAK',
-                    'OTHER'
-                  ].map(k => (
-                    <option key={k} value={k}>{k}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="p-3.5 bg-[#111318] border border-slate-800 rounded-xl space-y-3">
-                <h4 className="text-xs font-bold text-amber-400 uppercase">Product Specifications (Editable)</h4>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Gold Wt (g)</label>
-                    <input
-                      type="text"
-                      name="goldWeight"
-                      defaultValue={selectedOrderForKarigar['Gold Weight(g)'] || selectedOrderForKarigar.goldWeight || ''}
-                      className="w-full bg-[#181b22] border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Diamond Wt (ct)</label>
-                    <input
-                      type="text"
-                      name="diamondWeight"
-                      defaultValue={selectedOrderForKarigar['Diamond Weight(ct)'] || selectedOrderForKarigar.diamondWeight || ''}
-                      className="w-full bg-[#181b22] border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Color Stone</label>
-                    <input
-                      type="text"
-                      name="colorStone"
-                      defaultValue={selectedOrderForKarigar.colorStone || ''}
-                      className="w-full bg-[#181b22] border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Color Tone</label>
-                    <input
-                      type="text"
-                      name="colorTone"
-                      defaultValue={selectedOrderForKarigar.colorTone || ''}
-                      className="w-full bg-[#181b22] border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Purity</label>
-                    <input
-                      type="text"
-                      name="purity"
-                      defaultValue={selectedOrderForKarigar.purity || ''}
-                      className="w-full bg-[#181b22] border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Size</label>
-                    <input
-                      type="text"
-                      name="size"
-                      defaultValue={selectedOrderForKarigar.size || ''}
-                      className="w-full bg-[#181b22] border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Order Description</label>
-                <textarea
-                  name="orderDescription"
-                  rows="2"
-                  defaultValue={selectedOrderForKarigar.orderDescription || ''}
-                  placeholder="Edit order description if needed..."
-                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                ></textarea>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Karigar DOD (Delivery Date) *</label>
-                <input
-                  type="date"
-                  name="karigarDod"
-                  required
-                  defaultValue={extractDateOnly(selectedOrderForKarigar.karigarDod) !== 'N/A' ? extractDateOnly(selectedOrderForKarigar.karigarDod) : ''}
-                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Alternation If Any (Optional)</label>
-                <textarea name="alterationDetails" rows="2" placeholder="Enter alternation or special instructions..." className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"></textarea>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
-                <button type="button" onClick={() => setSelectedOrderForKarigar(null)} className="px-4 py-2 bg-slate-800 rounded-xl text-xs font-semibold cursor-pointer">Cancel</button>
-                <button type="submit" className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl text-xs cursor-pointer">Save & Generate Slip</button>
-              </div>
-            </form>
           </div>
         </div>
       )}
 
       {selectedCustomerCRM && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-2xl w-full p-5 sm:p-6 space-y-4 shadow-2xl max-h-[85vh] overflow-y-auto">
-            <div className="flex justify-between items-start sm:items-center border-b border-slate-800 pb-3 gap-2">
+          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-2xl w-full p-4 sm:p-6 space-y-4 shadow-2xl max-h-[85vh] overflow-y-auto">
+            <div className="flex justify-between items-center border-b border-slate-800 pb-3">
               <div>
-                <h3 className="text-base sm:text-lg font-bold text-amber-400">{selectedCustomerCRM.customerName}</h3>
+                <h3 className="text-base sm:text-lg font-black text-amber-400">{selectedCustomerCRM.customerName}</h3>
                 <p className="text-xs text-slate-400 font-mono">{selectedCustomerCRM.contactNumber}</p>
               </div>
               <button onClick={() => setSelectedCustomerCRM(null)} className="text-slate-400 hover:text-white cursor-pointer">
@@ -4997,55 +4822,37 @@ export default function App() {
               </button>
             </div>
 
-            <div className="flex justify-end gap-2 flex-wrap">
+            <div className="flex flex-wrap gap-2">
               <button
                 onClick={() => generateCustomerPDFSlip(selectedCustomerCRM)}
-                className="flex-1 sm:flex-initial bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold px-4 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer"
+                className="flex-1 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black px-3 py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
               >
-                <Download className="w-4 h-4 text-slate-950" /> Download Customer Order Slip (PDF)
+                <Download className="w-4 h-4" /> Download Order Slip PDF
               </button>
-              <button
-                onClick={() => {
-                  const message = buildConsolidatedCustomerMessage(selectedCustomerCRM);
-                  const cleanPhone = (selectedCustomerCRM.contactNumber || '').replace(/[^0-9]/g, '');
-                  const waUrl = cleanPhone.length >= 10
-                    ? `https://wa.me/91${cleanPhone.slice(-10)}?text=${encodeURIComponent(message)}`
-                    : `https://wa.me/?text=${encodeURIComponent(message)}`;
-                  window.open(waUrl, '_blank');
-                }}
-                className="flex-1 sm:flex-initial bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer"
+              <a
+                href={`https://wa.me/${selectedCustomerCRM.contactNumber.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(buildConsolidatedCustomerMessage(selectedCustomerCRM))}`}
+                target="_blank"
+                rel="noreferrer"
+                className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
               >
-                <Send className="w-4 h-4" /> Share Consolidated Summary on WhatsApp
-              </button>
+                <Send className="w-4 h-4" /> Send Consolidated Update
+              </a>
             </div>
 
             <div className="space-y-3">
               {selectedCustomerCRM.ordersList.map((ord, idx) => (
-                <div key={idx} className="bg-[#111318] border border-slate-800 p-4 rounded-xl flex justify-between items-center gap-4">
-                  <div className="flex items-center gap-3">
-                    <DriveImage
-                      order={ord}
-                      size="w200"
-                      onClick={() => setPreviewImage(formatDriveUrl(ord, 'w1600'))}
-                      className="w-12 h-12 rounded-xl object-cover bg-slate-900 border border-slate-700/60 shadow-md shrink-0 cursor-pointer"
-                    />
-                    <div className="space-y-1 text-xs">
-                      <span className="font-black text-amber-400">{ord.orderSheetNo}</span>
-                      <h4 className="text-sm font-bold text-slate-200">{ord.jewelleryItem} ({ord.purity})</h4>
-                      <p className="text-slate-400">
-                        Gold: {ord['Gold Weight(g)'] || ord.goldWeight}g | Dia: {ord['Diamond Weight(ct)'] || ord.diamondWeight}ct
-                        {ord.colorStone ? ` | Stone: ${ord.colorStone}` : ''}
-                        {ord.advanceAmount ? ` | Adv: ₹${ord.advanceAmount}` : ''}
-                        {ord.goldRate ? ` | Rate: ₹${ord.goldRate}` : ''}
-                      </p>
-                      <p className="text-[11px] text-emerald-400">Promised DOD: {formatDDMM(ord.deliveryDate)}</p>
-                    </div>
+                <div key={idx} className="bg-[#111318] border border-slate-800 rounded-xl p-3 flex justify-between items-center gap-3 text-xs">
+                  <div className="space-y-1">
+                    <span className="font-bold text-amber-400">{ord.orderSheetNo}</span>
+                    <span className="text-slate-500 font-mono ml-2">({ord.tagNumber})</span>
+                    <p className="text-slate-200 font-bold">{ord.jewelleryItem} {ord.purity && `(${ord.purity})`}</p>
+                    <p className="text-slate-400 text-[11px]">
+                      DOD: <strong className="text-emerald-400">{formatDDMM(ord.deliveryDate)}</strong> | Adv: <strong className="text-amber-300">₹{ord.advanceAmount || '0'}</strong>
+                    </p>
                   </div>
-                  <div className="text-right space-y-2 shrink-0">
-                    <span className="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-amber-900/20 text-amber-300 border border-amber-600/30 block">
-                      {ord.productStatus || 'Under Process'}
-                    </span>
-                  </div>
+                  <span className="px-2.5 py-1 bg-slate-800 text-amber-300 rounded-lg font-bold text-[10px] shrink-0">
+                    {ord.productStatus || '--Not Assign--'}
+                  </span>
                 </div>
               ))}
             </div>
@@ -5053,55 +4860,175 @@ export default function App() {
         </div>
       )}
 
-      {whatsappModalData && (
+      {selectedOrderForKarigar && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl">
+          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-lg w-full p-4 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
-              <h3 className="text-base sm:text-lg font-bold text-emerald-400">WhatsApp Work Order Slip</h3>
-              <button onClick={() => setWhatsappModalData(null)} className="text-slate-400 hover:text-white cursor-pointer">
+              <h3 className="text-base sm:text-lg font-black text-amber-400">Place Order to Karigar</h3>
+              <button onClick={() => setSelectedOrderForKarigar(null)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {formatDriveUrl(whatsappModalData, 'w800') && (
-              <div className="flex items-center gap-3 bg-[#111318] p-2.5 rounded-xl border border-slate-800">
-                <DriveImage
-                  order={whatsappModalData}
-                  size="w400"
-                  alt="Product Preview"
-                  onClick={() => setPreviewImage(formatDriveUrl(whatsappModalData, 'w1600'))}
-                  className="w-16 h-16 rounded-xl object-cover border border-amber-500/40 shrink-0 cursor-pointer"
+            <form onSubmit={handleKarigarSubmit} className="space-y-4 text-xs">
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">Karigar Name *</label>
+                <input
+                  type="text"
+                  name="karigarName"
+                  required
+                  defaultValue={selectedOrderForKarigar.karigarName || ''}
+                  placeholder="Enter Karigar name"
+                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white"
                 />
-                <div className="text-[11px] text-slate-300 leading-relaxed">
-                  <p className="font-bold text-amber-400">Product Image Ready!</p>
-                  <p className="text-slate-400">Tap <strong className="text-emerald-400">"Share Slip with Photo"</strong> below to send this photo & slip together in one WhatsApp message.</p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">Gold Weight (g)</label>
+                  <input
+                    type="text"
+                    name="goldWeight"
+                    defaultValue={selectedOrderForKarigar['Gold Weight(g)'] || selectedOrderForKarigar.goldWeight || ''}
+                    className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">Diamond Weight (ct)</label>
+                  <input
+                    type="text"
+                    name="diamondWeight"
+                    defaultValue={selectedOrderForKarigar['Diamond Weight(ct)'] || selectedOrderForKarigar.diamondWeight || ''}
+                    className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white"
+                  />
                 </div>
               </div>
-            )}
 
-            <pre className="bg-[#111318] p-4 rounded-xl border border-slate-800 text-xs text-slate-200 whitespace-pre-wrap font-sans max-h-60 overflow-y-auto">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">Color Stone</label>
+                  <input
+                    type="text"
+                    name="colorStone"
+                    defaultValue={selectedOrderForKarigar.colorStone || ''}
+                    className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">Color Tone</label>
+                  <input
+                    type="text"
+                    name="colorTone"
+                    defaultValue={selectedOrderForKarigar.colorTone || ''}
+                    className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">Purity</label>
+                  <input
+                    type="text"
+                    name="purity"
+                    defaultValue={selectedOrderForKarigar.purity || ''}
+                    className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">Size</label>
+                  <input
+                    type="text"
+                    name="size"
+                    defaultValue={selectedOrderForKarigar.size || ''}
+                    className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">Karigar DOD *</label>
+                <input
+                  type="date"
+                  name="karigarDod"
+                  required
+                  defaultValue={extractDateOnly(selectedOrderForKarigar.karigarDod) !== 'N/A' ? extractDateOnly(selectedOrderForKarigar.karigarDod) : ''}
+                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">Order Description</label>
+                <textarea
+                  name="orderDescription"
+                  rows="2"
+                  defaultValue={selectedOrderForKarigar.orderDescription || ''}
+                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white"
+                ></textarea>
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">Alteration Details (If Any)</label>
+                <input
+                  type="text"
+                  name="alterationDetails"
+                  defaultValue={selectedOrderForKarigar.alterationDetails || ''}
+                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setSelectedOrderForKarigar(null)}
+                  className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-black rounded-xl shadow-lg cursor-pointer"
+                >
+                  Confirm & Generate Slip
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {whatsappModalData && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex justify-between items-center border-b border-slate-800 pb-2">
+              <h3 className="text-sm font-black text-emerald-400 flex items-center gap-1.5">
+                <Send className="w-4 h-4" /> Karigar WhatsApp Slip
+              </h3>
+              <button onClick={() => setWhatsappModalData(null)} className="text-slate-400 hover:text-white cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <pre className="bg-[#111318] border border-slate-800 rounded-xl p-3 text-xs text-slate-200 whitespace-pre-wrap font-sans max-h-60 overflow-y-auto">
               {buildWhatsAppMessage(whatsappModalData)}
             </pre>
 
-            <div className="flex flex-col gap-2">
-              <button
-                onClick={() => handleShareKarigarSlip(whatsappModalData)}
-                disabled={sharingSlip}
-                className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-black py-3 rounded-xl text-xs transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/25 cursor-pointer"
-              >
-                <Send className="w-4 h-4" />
-                {sharingSlip ? 'Preparing Photo + Slip...' : 'Share Slip with Photo on WhatsApp'}
-              </button>
-
+            <div className="flex flex-col sm:flex-row gap-2">
               <button
                 onClick={() => {
-                  const text = buildWhatsAppMessage(whatsappModalData);
-                  navigator.clipboard.writeText(text);
-                  alert("✅ Work Order Slip copied!");
+                  navigator.clipboard.writeText(buildWhatsAppMessage(whatsappModalData));
+                  alert("✅ Slip text copied!");
                 }}
-                className="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer"
+                className="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Copy className="w-4 h-4" /> Copy Slip Text Only
+                <Copy className="w-3.5 h-3.5" /> Copy Text
+              </button>
+              <button
+                disabled={sharingSlip}
+                onClick={() => handleShareKarigarSlip(whatsappModalData)}
+                className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" /> {sharingSlip ? 'Preparing...' : 'Share on WhatsApp'}
               </button>
             </div>
           </div>
@@ -5111,22 +5038,16 @@ export default function App() {
       {previewImage && (
         <div
           onClick={() => setPreviewImage(null)}
-          className="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-4 cursor-zoom-out"
+          className="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex items-center justify-center p-4 cursor-pointer"
         >
-          <div className="relative max-w-3xl max-h-[85vh] flex flex-col items-center">
+          <div className="relative max-w-3xl max-h-[85vh]">
             <button
               onClick={() => setPreviewImage(null)}
-              className="absolute -top-10 right-0 bg-slate-800/80 hover:bg-red-600 text-white p-1.5 rounded-full transition-colors cursor-pointer"
+              className="absolute -top-10 right-0 text-white hover:text-amber-400 cursor-pointer"
             >
-              <X className="w-5 h-5" />
+              <X className="w-7 h-7" />
             </button>
-            <img
-              src={previewImage}
-              alt="Zoomed Product"
-              referrerPolicy="no-referrer"
-              className="max-w-full max-h-[80vh] rounded-2xl object-contain border-2 border-amber-500/40 shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            />
+            <img src={previewImage} alt="Preview" className="max-h-[80vh] rounded-2xl border border-slate-700 shadow-2xl object-contain" />
           </div>
         </div>
       )}
