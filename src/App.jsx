@@ -260,6 +260,7 @@ export default function App() {
     colorStone: '',
     size: '',
     purity: '',
+    goldRate: '',
     advanceAmount: '',
     orderDescription: '',
     orderTakenDate: new Date().toISOString().split('T')[0],
@@ -389,6 +390,7 @@ export default function App() {
             const localMatch = prevOrders.find(o => isSameOrderRow(o, serverOrder));
             const rawColorStone = serverOrder.colorStone || serverOrder['Color Stone'] || serverOrder.colorstone || localMatch?.colorStone || '';
             const rawAdvance = serverOrder.advanceAmount || serverOrder['Advance Amount'] || serverOrder.advance || localMatch?.advanceAmount || '';
+            const rawGoldRate = serverOrder.goldRate || serverOrder['Gold Rate'] || localMatch?.goldRate || '';
 
             return {
               ...serverOrder,
@@ -398,6 +400,7 @@ export default function App() {
               colorTone: toProperCase(serverOrder.colorTone),
               colorStone: toProperCase(String(rawColorStone)),
               advanceAmount: rawAdvance,
+              goldRate: rawGoldRate,
               orderDescription: toProperCase(serverOrder.orderDescription),
               dailyRemarks: serverOrder.dailyRemarks || '',
               imagePreviewLocal: localMatch?.imagePreviewLocal || serverOrder.imagePreviewLocal,
@@ -678,6 +681,7 @@ export default function App() {
       colorStone: '',
       size: '',
       purity: '',
+      goldRate: '',
       advanceAmount: '',
       orderDescription: '',
       orderTakenDate: new Date().toISOString().split('T')[0],
@@ -870,18 +874,19 @@ export default function App() {
       listToExport = listToExport.filter(o => matchesStatusFilter(o, exportStatus));
     }
 
-    const headers = "Order Sheet,Customer Name,Sales Person,Order Person,Color Stone,Advance Amount,DOD (Promised),Product Status,Daily Remarks\n";
+    const headers = "Order Sheet,Customer Name,Sales Person,Order Person,Color Stone,Gold Rate,Advance Amount,DOD (Promised),Product Status,Daily Remarks\n";
     const rows = listToExport.map(o => {
       const sheetNo = `"${(o.orderSheetNo || '').replace(/"/g, '""')}"`;
       const custName = `"${(o.customerName || '').replace(/"/g, '""')}"`;
       const salesP = `"${(o.salesPerson || '').replace(/"/g, '""')}"`;
       const orderP = `"${(o.orderPerson || '').replace(/"/g, '""')}"`;
       const cStone = `"${(o.colorStone || '').replace(/"/g, '""')}"`;
+      const gRate = `"${String(o.goldRate || '').replace(/"/g, '""')}"`;
       const adv = `"${String(o.advanceAmount || '').replace(/"/g, '""')}"`;
       const dod = `"${formatDDMM(o.deliveryDate).replace(/"/g, '""')}"`;
       const status = `"${(o.productStatus || '--Not Assign--').replace(/"/g, '""')}"`;
       const remarks = `"${(o.dailyRemarks || '').replace(/"/g, '""')}"`;
-      return `${sheetNo},${custName},${salesP},${orderP},${cStone},${adv},${dod},${status},${remarks}`;
+      return `${sheetNo},${custName},${salesP},${orderP},${cStone},${gRate},${adv},${dod},${status},${remarks}`;
     }).join("\n");
 
     const blob = new Blob([headers + rows], { type: 'text/csv;charset=utf-8;' });
@@ -1131,6 +1136,8 @@ export default function App() {
       0
     );
 
+    const chargedGoldRate = itemsToPrint.map(o => o.goldRate).find(Boolean) || '';
+
     const isExec1 = ['hema', 'sohil'].includes(salesPersonName.toLowerCase());
     const isExec2 = ['akansha', 'mohit', 'yogita', 'deepika', 'ziya'].includes(salesPersonName.toLowerCase());
     const logoUrl = `${import.meta.env.BASE_URL}logo.png`;
@@ -1242,7 +1249,7 @@ export default function App() {
             <td style="width: 46%; padding-top: 12px; vertical-align: bottom; text-align: left;">
               <div style="border: 1px solid #d97706; background: #fffbeb; padding: 7px 12px 10px 12px; border-radius: 4px; line-height: 1.65;">
                 <div style="font-weight: 900; color: #92400e; text-decoration: underline; margin-bottom: 2px;">MANDATORY</div>
-                <div>1. Gold Rate 24KT (Charged): _______________</div>
+                <div>1. Gold Rate 24KT (Charged): ${chargedGoldRate ? `<strong>₹${chargedGoldRate}</strong>` : '_______________'}</div>
                 <div>2. Order By: <strong>${salesPersonName}</strong></div>
                 <div>3. In File of: <strong>${firstOrder.orderPerson || 'Namah Jewellers'}</strong></div>
               </div>
@@ -1835,13 +1842,14 @@ export default function App() {
 
             const consolidatedRows = Object.values(groupedMap);
 
-            const headers = "Customer Name,Order / Tag,Item Count,Sales Person,Order Person,Total Advance,DOD (Promised),Product Status,Daily Remarks\n";
+            const headers = "Customer Name,Order / Tag,Item Count,Sales Person,Order Person,Gold Rate,Total Advance,DOD (Promised),Product Status,Daily Remarks\n";
             const rows = consolidatedRows.map(cust => {
               const custName = `"${(cust.customerName || '').replace(/"/g, '""')}"`;
               const orderTags = `"${cust.items.map(i => `${i.orderSheetNo || ''} (${i.tagNumber || 'NA'})`).join(' | ').replace(/"/g, '""')}"`;
               const itemCount = cust.items.length;
               const salesP = `"${Array.from(new Set(cust.items.map(i => i.salesPerson).filter(Boolean))).join(', ').replace(/"/g, '""')}"`;
               const orderP = `"${Array.from(new Set(cust.items.map(i => i.orderPerson).filter(Boolean))).join(', ').replace(/"/g, '""')}"`;
+              const gRates = `"${Array.from(new Set(cust.items.map(i => i.goldRate).filter(Boolean))).join(', ').replace(/"/g, '""')}"`;
               const totalAdv = cust.items.reduce((sum, i) => sum + (parseFloat(i.advanceAmount) || 0), 0);
               const advCell = `"${totalAdv > 0 ? totalAdv : ''}"`;
               const uniqueDods = Array.from(new Set(cust.items.map(i => formatDateDDMM(i.deliveryDate)).filter(Boolean)));
@@ -1849,7 +1857,7 @@ export default function App() {
               const statuses = `"${cust.items.map(i => getStatusStr(i)).join(' | ').replace(/"/g, '""')}"`;
               const remarks = `"${cust.items.map(i => i.dailyRemarks || '--').join(' | ').replace(/"/g, '""')}"`;
 
-              return `${custName},${orderTags},${itemCount},${salesP},${orderP},${advCell},${dods},${statuses},${remarks}`;
+              return `${custName},${orderTags},${itemCount},${salesP},${orderP},${gRates},${advCell},${dods},${statuses},${remarks}`;
             }).join("\n");
 
             const blob = new Blob([headers + rows], { type: 'text/csv;charset=utf-8;' });
@@ -2821,6 +2829,7 @@ export default function App() {
                   const gWt = order['Gold Weight(g)'] || order.goldWeight;
                   const dWt = order['Diamond Weight(ct)'] || order.diamondWeight;
                   const adv = order.advanceAmount;
+                  const gRate = order.goldRate;
 
                   return (
                     <div key={idx} className="bg-[#181b22] border border-slate-800/90 rounded-2xl p-4 space-y-3 shadow-xl">
@@ -2886,6 +2895,7 @@ export default function App() {
                           {gWt && <span>Gold: <strong className="text-amber-400">{gWt}g</strong></span>}
                           {dWt && <span>Dia: <strong className="text-amber-400">{dWt}ct</strong></span>}
                           {order.colorStone && <span>Stone: <strong className="text-cyan-300">{order.colorStone}</strong></span>}
+                          {gRate && <span>Rate: <strong className="text-amber-300">₹{gRate}</strong></span>}
                           {adv && <span>Adv: <strong className="text-emerald-400">₹{adv}</strong></span>}
                           {order.colorTone && <span>Tone: {order.colorTone}</span>}
                           {order.size && <span>Size: {order.size}</span>}
@@ -3074,13 +3084,21 @@ export default function App() {
                                 const gWt = order['Gold Weight(g)'] || order.goldWeight;
                                 const dWt = order['Diamond Weight(ct)'] || order.diamondWeight;
                                 const adv = order.advanceAmount;
+                                const gRate = order.goldRate;
                                 return (
                                   <>
                                     {gWt && <span>Gold: <strong className="text-amber-400 font-bold">{gWt}g</strong></span>}
                                     {gWt && dWt && <span className="text-slate-600">|</span>}
                                     {dWt && <span>Dia: <strong className="text-amber-400 font-bold">{dWt}ct</strong></span>}
                                     {order.colorStone && <><br /><span>Color Stone: <strong className="text-cyan-300 font-bold">{order.colorStone}</strong></span></>}
-                                    {adv && <><br /><span>Adv: <strong className="text-emerald-400 font-bold">₹{adv}</strong></span></>}
+                                    {(gRate || adv) && (
+                                      <>
+                                        <br />
+                                        {gRate && <span>Rate: <strong className="text-amber-300 font-bold">₹{gRate}</strong></span>}
+                                        {gRate && adv && <span className="text-slate-600"> | </span>}
+                                        {adv && <span>Adv: <strong className="text-emerald-400 font-bold">₹{adv}</strong></span>}
+                                      </>
+                                    )}
                                   </>
                                 );
                               })()}
@@ -3279,6 +3297,7 @@ export default function App() {
                   const gWt = order['Gold Weight(g)'] || order.goldWeight;
                   const dWt = order['Diamond Weight(ct)'] || order.diamondWeight;
                   const adv = order.advanceAmount;
+                  const gRate = order.goldRate;
 
                   return (
                     <div key={idx} className="bg-[#111318] border border-slate-800 rounded-2xl p-4 space-y-3 shadow-lg">
@@ -3318,6 +3337,7 @@ export default function App() {
                           {gWt && <span>Gold: <strong className="text-amber-400">{gWt}g</strong></span>}
                           {dWt && <span>Dia: <strong className="text-amber-400">{dWt}ct</strong></span>}
                           {order.colorStone && <span>Stone: <strong className="text-cyan-300">{order.colorStone}</strong></span>}
+                          {gRate && <span>Rate: <strong className="text-amber-300">₹{gRate}</strong></span>}
                           {adv && <span>Adv: <strong className="text-emerald-400">₹{adv}</strong></span>}
                         </div>
                         {(order.orderDescription || order.remarks) && (
@@ -3418,13 +3438,21 @@ export default function App() {
                                 const gWt = order['Gold Weight(g)'] || order.goldWeight;
                                 const dWt = order['Diamond Weight(ct)'] || order.diamondWeight;
                                 const adv = order.advanceAmount;
+                                const gRate = order.goldRate;
                                 return (
                                   <>
                                     {gWt && <span>Gold: <strong className="text-amber-400 font-bold">{gWt}g</strong></span>}
                                     {gWt && dWt && <span className="text-slate-600">|</span>}
                                     {dWt && <span>Dia: <strong className="text-amber-400 font-bold">{dWt}ct</strong></span>}
                                     {order.colorStone && <><br /><span>Color Stone: <strong className="text-cyan-300 font-bold">{order.colorStone}</strong></span></>}
-                                    {adv && <><br /><span>Adv: <strong className="text-emerald-400 font-bold">₹{adv}</strong></span></>}
+                                    {(gRate || adv) && (
+                                      <>
+                                        <br />
+                                        {gRate && <span>Rate: <strong className="text-amber-300 font-bold">₹{gRate}</strong></span>}
+                                        {gRate && adv && <span className="text-slate-600"> | </span>}
+                                        {adv && <span>Adv: <strong className="text-emerald-400 font-bold">₹{adv}</strong></span>}
+                                      </>
+                                    )}
                                   </>
                                 );
                               })()}
@@ -3913,7 +3941,7 @@ export default function App() {
               </div>
 
               <div className="p-4 bg-[#111318] border border-slate-800/80 rounded-xl space-y-4">
-                <h4 className="text-xs font-bold text-amber-400 uppercase">Gold, Diamond, Color Stone & Advance Specifications</h4>
+                <h4 className="text-xs font-bold text-amber-400 uppercase">Gold, Diamond, Color Stone, Rate & Advance Specifications</h4>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   <div>
                     <label className="block text-xs text-slate-400 mb-1">Gold Wt (g)</label>
@@ -3945,6 +3973,17 @@ export default function App() {
                       className="w-full bg-[#181b22] border border-slate-800 rounded-lg px-2.5 py-2 text-sm text-slate-200"
                       value={formData.colorStone}
                       onChange={(e) => setFormData({ ...formData, colorStone: e.target.value })}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">Gold Rate 24KT (₹)</label>
+                    <input
+                      type="number"
+                      placeholder="e.g. 8250"
+                      className="w-full bg-[#181b22] border border-amber-500/40 rounded-lg px-2.5 py-2 text-sm text-amber-300 font-bold"
+                      value={formData.goldRate}
+                      onChange={(e) => setFormData({ ...formData, goldRate: e.target.value })}
                     />
                   </div>
 
@@ -3986,7 +4025,7 @@ export default function App() {
                     />
                   </div>
 
-                  <div className="col-span-2 md:col-span-2">
+                  <div>
                     <label className="block text-xs text-slate-400 mb-1">Size</label>
                     <input
                       type="text"
@@ -4550,16 +4589,17 @@ export default function App() {
               <button
                 onClick={async () => {
                   if (!reminderTitleInput.trim() || !reminderDateInput) {
-                    alert("Please enter both reminder note and due date.");
+                    alert("Please enter reminder task and due date.");
                     return;
                   }
                   const newRem = {
-                    id: Date.now(),
+                    id: Date.now().toString(),
                     executive: reminderTargetExec,
                     title: reminderTitleInput.trim(),
-                    setBy: reminderSetByInput,
-                    dueDate: reminderDateInput
+                    dueDate: reminderDateInput,
+                    setBy: reminderSetByInput
                   };
+
                   setReminders(prev => [newRem, ...prev]);
                   setReminderTitleInput('');
                   setReminderDateInput('');
@@ -4567,15 +4607,19 @@ export default function App() {
 
                   try {
                     const payload = new URLSearchParams();
-                    payload.append('action', 'saveReminder');
+                    payload.append('action', 'addReminder');
                     payload.append('id', newRem.id);
                     payload.append('executive', newRem.executive);
                     payload.append('title', newRem.title);
-                    payload.append('setBy', newRem.setBy);
                     payload.append('dueDate', newRem.dueDate);
-                    await fetch(GOOGLE_SHEETS_API_URL, { method: 'POST', body: payload });
+                    payload.append('setBy', newRem.setBy);
+
+                    await fetch(GOOGLE_SHEETS_API_URL, {
+                      method: 'POST',
+                      body: payload
+                    });
                   } catch (err) {
-                    console.error("Failed to save reminder to sheet:", err);
+                    console.error("Failed to sync reminder to Google Sheets:", err);
                   }
                 }}
                 className="px-4 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl text-xs cursor-pointer shadow-md"
@@ -4587,79 +4631,42 @@ export default function App() {
         </div>
       )}
 
-      {submittedOrderSuccessModal && lastSubmittedOrderData && (
-        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-50 flex items-center justify-center p-4">
-          <div className="bg-[#181b22] border border-amber-500/40 rounded-3xl max-w-md w-full p-6 space-y-5 shadow-2xl text-center">
-            <div className="w-16 h-16 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center mx-auto text-emerald-400">
-              <CheckCircle2 className="w-9 h-9" />
-            </div>
-
-            <div className="space-y-1">
-              <h3 className="text-lg font-black text-white">Order Item Saved!</h3>
-              <p className="text-xs text-slate-400">
-                <strong className="text-amber-400">{lastSubmittedOrderData.jewelleryItem}</strong> ({lastSubmittedOrderData.tagNumber}) added for <strong className="text-slate-200">{lastSubmittedOrderData.customerName}</strong>.
-              </p>
-            </div>
-
-            <div className="p-3.5 bg-[#111318] border border-slate-800 rounded-2xl text-xs text-slate-300">
-              Does <strong className="text-amber-400">{lastSubmittedOrderData.customerName}</strong> have another jewellery item in Order Sheet <strong className="text-amber-400">{lastSubmittedOrderData.orderSheetNo}</strong>?
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-              <button
-                onClick={handleAddAnotherItemSameCustomer}
-                className="bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black py-3 px-4 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-amber-500/20 cursor-pointer"
-              >
-                <PlusCircle className="w-4 h-4" /> Yes, Add Another Item
-              </button>
-
-              <button
-                onClick={handleFinishAddingItems}
-                className="bg-[#222630] hover:bg-[#2c3240] text-slate-200 border border-slate-700 font-bold py-3 px-4 rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Check className="w-4 h-4 text-emerald-400" /> No, Finish & View Orders
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {showLoginModal && (
-        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-50 flex items-center justify-center p-4">
-          <div className="bg-[#181b22] border border-slate-800 rounded-3xl max-w-sm w-full p-6 space-y-5 shadow-2xl">
+        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex items-center justify-center p-4">
+          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-5">
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
               <h3 className="text-base font-black text-amber-400 flex items-center gap-2">
-                <Lock className="w-4 h-4" /> Team Access Login
+                <Lock className="w-5 h-5" /> Authorized Staff Login
               </h3>
               <button onClick={() => setShowLoginModal(false)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleLoginSubmit} className="space-y-4">
+            <form onSubmit={handleLoginSubmit} className="space-y-4 text-xs">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Select Staff Profile *</label>
+                <label className="block text-slate-300 font-semibold mb-1.5">Select Staff Account</label>
                 <select
                   value={loginNameInput}
                   onChange={(e) => setLoginNameInput(e.target.value)}
-                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white cursor-pointer"
+                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white font-bold cursor-pointer focus:border-amber-500 focus:outline-none"
                 >
-                  <option value="Sohil">Sohil (Admin)</option>
-                  <option value="Mohit">Mohit (Admin)</option>
-                  <option value="Amardeep">Amardeep (Order Processing)</option>
-                  <option value="Gautam">Gautam (Order Processing)</option>
+                  <option value="Admin">Admin</option>
+                  <option value="Order Department">Order Department</option>
+                  <option value="Salesperson">Salesperson</option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Access PIN *</label>
+                <label className="block text-slate-300 font-semibold mb-1.5">Enter 4-Digit Security PIN</label>
                 <input
                   type="password"
+                  maxLength="6"
                   required
-                  placeholder="Enter 4-digit PIN"
+                  placeholder="Enter PIN..."
                   value={loginPinInput}
                   onChange={(e) => setLoginPinInput(e.target.value)}
-                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white tracking-widest"
+                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono tracking-widest focus:border-amber-500 focus:outline-none"
                 />
               </div>
 
@@ -4667,7 +4674,7 @@ export default function App() {
                 type="submit"
                 className="w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black py-3 rounded-xl text-sm shadow-lg shadow-amber-500/20 cursor-pointer"
               >
-                Unlock Full Permissions
+                Unlock Access
               </button>
             </form>
           </div>
@@ -4675,66 +4682,74 @@ export default function App() {
       )}
 
       {selectedCustomerCRM && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-2xl w-full p-4 sm:p-6 space-y-4 shadow-2xl max-h-[85vh] overflow-y-auto">
-            <div className="flex justify-between items-center border-b border-slate-800 pb-3">
+        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-4xl w-full p-4 sm:p-6 shadow-2xl space-y-4 sm:space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b border-slate-800 pb-3 sm:pb-4 gap-2">
               <div>
                 <h3 className="text-base sm:text-lg font-black text-amber-400">{selectedCustomerCRM.customerName}</h3>
-                <p className="text-xs text-slate-400 font-mono">{selectedCustomerCRM.contactNumber}</p>
+                <p className="text-xs text-slate-400 font-mono">Contact: {selectedCustomerCRM.contactNumber}</p>
               </div>
-              <button onClick={() => setSelectedCustomerCRM(null)} className="text-slate-400 hover:text-white cursor-pointer">
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
+                <button
+                  onClick={() => generateCustomerPDFSlip(selectedCustomerCRM)}
+                  className="flex-1 sm:flex-initial justify-center bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black px-3 sm:px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 shadow-lg cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" /> Download Slip (PDF)
+                </button>
+                <button
+                  onClick={() => {
+                    const summaryText = buildConsolidatedCustomerMessage(selectedCustomerCRM);
+                    const phoneDigits = String(selectedCustomerCRM.contactNumber || '').replace(/\D/g, '');
+                    const waPhone = phoneDigits.length === 10 ? `91${phoneDigits}` : phoneDigits;
+                    const encoded = encodeURIComponent(summaryText);
+                    window.open(waPhone ? `https://wa.me/${waPhone}?text=${encoded}` : `https://wa.me/?text=${encoded}`, '_blank');
+                  }}
+                  className="flex-1 sm:flex-initial justify-center bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 sm:px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 shadow-lg cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" /> WhatsApp
+                </button>
+                <button onClick={() => setSelectedCustomerCRM(null)} className="text-slate-400 hover:text-white cursor-pointer p-1">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <div className="space-y-3">
-              {selectedCustomerCRM.ordersList.map((ord, idx) => (
-                <div key={idx} className="bg-[#111318] border border-slate-800 rounded-xl p-3.5 sm:p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-black text-amber-400">{ord.orderSheetNo}</span>
-                      <span className="text-xs font-bold text-slate-200">{ord.jewelleryItem}</span>
+              <h4 className="text-xs font-bold text-slate-300 uppercase">Purchase & Order History ({selectedCustomerCRM.ordersList.length})</h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {selectedCustomerCRM.ordersList.map((ord, idx) => (
+                  <div key={idx} className="bg-[#111318] border border-slate-800 rounded-xl p-4 flex gap-3.5 items-start">
+                    <DriveImage
+                      order={ord}
+                      size="w200"
+                      placeholderText="Item"
+                      onClick={() => setPreviewImage(formatDriveUrl(ord, 'w1600'))}
+                      className="w-16 h-16 rounded-lg object-cover border border-slate-700 shrink-0 cursor-pointer"
+                    />
+                    <div className="space-y-1 text-xs flex-1">
+                      <div className="flex justify-between">
+                        <span className="font-bold text-amber-400">{ord.orderSheetNo}</span>
+                        <span className="px-2 py-0.5 rounded bg-slate-800 text-[10px] font-bold text-slate-300">{ord.orderType}</span>
+                      </div>
+                      <h5 className="font-bold text-slate-100 text-sm">{ord.jewelleryItem} {ord.purity && `(${ord.purity})`}</h5>
+                      <p className="text-slate-400">
+                        {ord['Gold Weight(g)'] || ord.goldWeight ? `Gold: ${ord['Gold Weight(g)'] || ord.goldWeight}g` : ''} 
+                        {ord['Diamond Weight(ct)'] || ord.diamondWeight ? ` | Dia: ${ord['Diamond Weight(ct)'] || ord.diamondWeight}ct` : ''}
+                        {ord.colorStone ? ` | Color Stone: ${ord.colorStone}` : ''}
+                        {ord.goldRate ? ` | Rate: ₹${ord.goldRate}` : ''}
+                        {ord.advanceAmount ? ` | Adv: ₹${ord.advanceAmount}` : ''}
+                      </p>
+                      <p className="text-slate-400">Sales: {ord.salesPerson} | Promised DOD: {formatDDMM(ord.deliveryDate)}</p>
+                      {ord.dailyRemarks && (
+                        <p className="text-purple-300 text-[11px] bg-purple-950/30 px-2 py-1 rounded border border-purple-800/40">
+                          <strong>Daily Remarks:</strong> {ord.dailyRemarks}
+                        </p>
+                      )}
+                      <p className="text-amber-300 font-semibold pt-1">Status: {ord.productStatus || '--Not Assign--'}</p>
                     </div>
-                    <p className="text-[11px] text-slate-400">
-                      Gold: {ord['Gold Weight(g)'] || ord.goldWeight || '-'}g | Diamond: {ord['Diamond Weight(ct)'] || ord.diamondWeight || '-'}ct | Purity: {ord.purity}
-                      {ord.colorStone ? ` | Stone: ${ord.colorStone}` : ''}
-                      {ord.advanceAmount ? ` | Adv: ₹${ord.advanceAmount}` : ''}
-                    </p>
-                    <p className="text-[11px] text-slate-500">Order Date: {extractDateOnly(ord.orderTakenDate)} | Delivery: {extractDateOnly(ord.deliveryDate)}</p>
                   </div>
-                  <div className="text-left sm:text-right w-full sm:w-auto flex sm:flex-col justify-between items-center sm:items-end border-t sm:border-t-0 border-slate-800 pt-2 sm:pt-0">
-                    <span className="px-2.5 py-1 bg-amber-900/20 text-amber-300 border border-amber-600/30 rounded-lg text-xs font-bold">
-                      {ord.productStatus || '--Not Assign--'}
-                    </span>
-                    <p className="text-[11px] text-slate-400 sm:mt-1">Karigar: {ord.karigarName || 'Not Assigned'}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-end gap-2.5">
-              <button
-                onClick={() => generateCustomerPDFSlip(selectedCustomerCRM)}
-                className="flex-1 sm:flex-initial justify-center bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs flex items-center gap-1.5 shadow-lg shadow-amber-500/20 cursor-pointer"
-              >
-                <Download className="w-4 h-4" /> Download Customer Slip (PDF)
-              </button>
-
-              {(() => {
-                const rawPhone = String(selectedCustomerCRM.contactNumber || '').replace(/\D/g, '');
-                const formattedPhone = rawPhone.length === 10 ? `91${rawPhone}` : rawPhone;
-                const msg = buildConsolidatedCustomerMessage(selectedCustomerCRM);
-                return (
-                  <a
-                    href={`https://wa.me/${formattedPhone}?text=${encodeURIComponent(msg)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex-1 sm:flex-initial justify-center bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2.5 rounded-xl text-xs flex items-center gap-1.5 shadow-lg shadow-emerald-600/20 cursor-pointer"
-                  >
-                    <Send className="w-3.5 h-3.5" /> Send Summary on WhatsApp
-                  </a>
-                );
-              })()}
+                ))}
+              </div>
             </div>
           </div>
         </div>
@@ -4742,99 +4757,78 @@ export default function App() {
 
       {selectedOrderForKarigar && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-lg w-full p-4 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-lg w-full p-4 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
-              <h3 className="text-base sm:text-lg font-bold text-amber-400">Assign Order to Karigar</h3>
+              <h3 className="text-base font-bold text-amber-400 flex items-center gap-2">
+                <Send className="w-4 h-4" /> Place Order to Karigar
+              </h3>
               <button onClick={() => setSelectedOrderForKarigar(null)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleKarigarSubmit} className="space-y-4 text-xs">
-              <div>
-                <label className="block text-slate-300 mb-1">Select Karigar *</label>
-                <select name="karigarName" required className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white cursor-pointer">
-                  <option value="">-- Choose Karigar --</option>
-                  <option value="AKHILESH PEROI">AKHILESH PEROI</option>
-                  <option value="SHARVAN PEROI">SHARVAN PEROI</option>
-                  <option value="CHANCHAL">CHANCHAL</option>
-                  <option value="SS">SS</option>
-                  <option value="RRR">RRR</option>
-                  <option value="SARYU">SARYU</option>
-                  <option value="GHOSH GHAT">GHOSH GHAT</option>
-                  <option value="MULLA JI">MULLA JI</option>
-                  <option value="MANNAT">MANNAT</option>
-                  <option value="MADHU JEWELLERS">MADHU JEWELLERS</option>
-                  <option value="ARIHANT">ARIHANT</option>
-                  <option value="DAKSH">DAKSH</option>
-                  <option value="DHARMA">DHARMA</option>
-                  <option value="GA CHAIN">GA CHAIN</option>
-                  <option value="SWARNANDA">SWARNANDA</option>
-                  <option value="ANANTA">ANANTA</option>
-                  <option value="ANIL POLKI">ANIL POLKI</option>
-                  <option value="HISSARIA">HISSARIA</option>
-                  <option value="KAYA">KAYA</option>
-                  <option value="SIDDHI VINAYAK">SIDDHI VINAYAK</option>
-                  <option value="OTHER">OTHER</option>
-                </select>
+              <div className="p-3 bg-[#111318] rounded-xl border border-slate-800/80 space-y-1">
+                <p><strong className="text-amber-400">Order Sheet:</strong> {selectedOrderForKarigar.orderSheetNo}</p>
+                <p><strong className="text-amber-400">Jewellery:</strong> {selectedOrderForKarigar.jewelleryItem}</p>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-300 mb-1">Gold Weight (g)</label>
-                  <input type="text" name="goldWeight" defaultValue={selectedOrderForKarigar['Gold Weight(g)'] || selectedOrderForKarigar.goldWeight || ''} className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white" />
+                  <label className="block text-slate-400 mb-1">Karigar Name *</label>
+                  <input type="text" name="karigarName" required placeholder="e.g. Vijay Karigar" className="w-full bg-[#111318] border border-slate-800 rounded-lg px-3 py-2 text-slate-200" />
                 </div>
                 <div>
-                  <label className="block text-slate-300 mb-1">Diamond Weight (ct)</label>
-                  <input type="text" name="diamondWeight" defaultValue={selectedOrderForKarigar['Diamond Weight(ct)'] || selectedOrderForKarigar.diamondWeight || ''} className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white" />
+                  <label className="block text-slate-400 mb-1">Karigar DOD *</label>
+                  <input type="date" name="karigarDod" required className="w-full bg-[#111318] border border-slate-800 rounded-lg px-3 py-2 text-slate-200" />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block text-slate-300 mb-1">Color Stone</label>
-                  <input type="text" name="colorStone" defaultValue={selectedOrderForKarigar.colorStone || ''} placeholder="e.g. Emerald / Ruby" className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white" />
+                  <label className="block text-slate-400 mb-1">Gold Weight (g)</label>
+                  <input type="text" name="goldWeight" defaultValue={selectedOrderForKarigar['Gold Weight(g)'] || selectedOrderForKarigar.goldWeight} className="w-full bg-[#111318] border border-slate-800 rounded-lg px-2 py-2 text-slate-200" />
                 </div>
                 <div>
-                  <label className="block text-slate-300 mb-1">Color Tone</label>
-                  <input type="text" name="colorTone" defaultValue={selectedOrderForKarigar.colorTone || ''} className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white" />
+                  <label className="block text-slate-400 mb-1">Diamond (ct)</label>
+                  <input type="text" name="diamondWeight" defaultValue={selectedOrderForKarigar['Diamond Weight(ct)'] || selectedOrderForKarigar.diamondWeight} className="w-full bg-[#111318] border border-slate-800 rounded-lg px-2 py-2 text-slate-200" />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">Color Stone</label>
+                  <input type="text" name="colorStone" defaultValue={selectedOrderForKarigar.colorStone} className="w-full bg-[#111318] border border-slate-800 rounded-lg px-2 py-2 text-slate-200" />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block text-slate-300 mb-1">Gold Purity</label>
-                  <select name="purity" defaultValue={selectedOrderForKarigar.purity || '22kt'} className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white cursor-pointer">
-                    <option value="22kt">22kt</option>
-                    <option value="18kt">18kt</option>
-                    <option value="14kt">14kt</option>
-                    <option value="9kt">9kt</option>
-                  </select>
+                  <label className="block text-slate-400 mb-1">Color Tone</label>
+                  <input type="text" name="colorTone" defaultValue={selectedOrderForKarigar.colorTone} className="w-full bg-[#111318] border border-slate-800 rounded-lg px-2 py-2 text-slate-200" />
                 </div>
                 <div>
-                  <label className="block text-slate-300 mb-1">Size</label>
-                  <input type="text" name="size" defaultValue={selectedOrderForKarigar.size || ''} className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white" />
+                  <label className="block text-slate-400 mb-1">Purity</label>
+                  <input type="text" name="purity" defaultValue={selectedOrderForKarigar.purity} className="w-full bg-[#111318] border border-slate-800 rounded-lg px-2 py-2 text-slate-200" />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">Size</label>
+                  <input type="text" name="size" defaultValue={selectedOrderForKarigar.size} className="w-full bg-[#111318] border border-slate-800 rounded-lg px-2 py-2 text-slate-200" />
                 </div>
               </div>
 
               <div>
-                <label className="block text-slate-300 mb-1">Order Description</label>
-                <textarea name="orderDescription" rows="2" defaultValue={selectedOrderForKarigar.orderDescription || ''} placeholder="Design & item description..." className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white"></textarea>
+                <label className="block text-slate-400 mb-1">Order Description</label>
+                <textarea name="orderDescription" rows="2" defaultValue={selectedOrderForKarigar.orderDescription} className="w-full bg-[#111318] border border-slate-800 rounded-lg px-3 py-2 text-slate-200"></textarea>
               </div>
 
               <div>
-                <label className="block text-slate-300 mb-1">Karigar DOD (Promised Delivery Date) *</label>
-                <input type="date" name="karigarDod" required className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white" />
+                <label className="block text-slate-400 mb-1">Alternation If Any</label>
+                <textarea name="alterationDetails" rows="2" placeholder="Specify alterations if any..." className="w-full bg-[#111318] border border-slate-800 rounded-lg px-3 py-2 text-slate-200"></textarea>
               </div>
 
-              <div>
-                <label className="block text-slate-300 mb-1">Alternation If Any (Karigar Instructions)</label>
-                <textarea name="alterationDetails" rows="2" placeholder="Specify alterations..." className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white"></textarea>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setSelectedOrderForKarigar(null)} className="px-4 py-2 bg-slate-800 rounded-xl cursor-pointer">Cancel</button>
-                <button type="submit" className="px-5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl cursor-pointer">Confirm & Generate Slip</button>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
+                <button type="button" onClick={() => setSelectedOrderForKarigar(null)} className="px-4 py-2 bg-slate-800 rounded-xl text-slate-300 cursor-pointer">Cancel</button>
+                <button type="submit" className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl cursor-pointer">
+                  Save & Generate Slip
+                </button>
               </div>
             </form>
           </div>
@@ -4843,45 +4837,84 @@ export default function App() {
 
       {whatsappModalData && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-md w-full p-4 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-md w-full p-4 sm:p-6 shadow-2xl space-y-4">
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
-              <h3 className="text-base sm:text-lg font-bold text-emerald-400">WhatsApp Karigar Work Order Slip</h3>
+              <h3 className="text-base font-bold text-emerald-400 flex items-center gap-2">
+                <Send className="w-4 h-4" /> Karigar Work Order Slip
+              </h3>
               <button onClick={() => setWhatsappModalData(null)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="flex justify-center bg-[#111318] p-2 rounded-xl border border-slate-800">
-              <DriveImage
-                order={whatsappModalData}
-                size="w600"
-                onClick={() => setPreviewImage(formatDriveUrl(whatsappModalData, 'w1600'))}
-                className="h-36 w-auto rounded-lg object-contain cursor-pointer"
-              />
+            {formatDriveUrl(whatsappModalData, 'w800') && (
+              <div className="flex justify-center bg-[#111318] p-2 rounded-xl border border-slate-800">
+                <DriveImage
+                  order={whatsappModalData}
+                  size="w800"
+                  alt="Product"
+                  className="max-h-40 rounded-lg object-contain"
+                />
+              </div>
+            )}
+
+            <div className="bg-[#111318] p-4 rounded-xl border border-slate-800 text-xs font-mono text-slate-200 whitespace-pre-wrap leading-relaxed">
+              {buildWhatsAppMessage(whatsappModalData)}
             </div>
 
-            <pre className="bg-[#111318] p-4 rounded-xl text-xs text-slate-200 whitespace-pre-wrap font-sans border border-slate-800">
-              {buildWhatsAppMessage(whatsappModalData)}
-            </pre>
-
-            <div className="flex flex-col gap-2">
-              <button
-                onClick={() => handleShareKarigarSlip(whatsappModalData)}
-                disabled={sharingSlip}
-                className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg cursor-pointer"
-              >
-                <Send className="w-4 h-4" />
-                {sharingSlip ? 'Preparing Photo & Slip...' : 'Send Photo + Slip to WhatsApp Group'}
-              </button>
-
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
               <button
                 onClick={() => {
                   navigator.clipboard.writeText(buildWhatsAppMessage(whatsappModalData));
-                  alert("✅ Slip text copied! Now paste in WhatsApp.");
+                  alert("✅ Work Order text copied to clipboard!");
                 }}
-                className="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-200 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Copy className="w-3.5 h-3.5" /> Copy Slip Text Only
+                <Copy className="w-3.5 h-3.5" /> Copy Text
+              </button>
+              <button
+                disabled={sharingSlip}
+                onClick={() => handleShareKarigarSlip(whatsappModalData)}
+                className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-600/20 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" /> {sharingSlip ? 'Preparing...' : 'Share Photo + Text'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUCCESS POPUP AFTER SAVING ITEM (WITH ADD ANOTHER ITEM BUTTON) */}
+      {submittedOrderSuccessModal && lastSubmittedOrderData && (
+        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex items-center justify-center p-4">
+          <div className="bg-[#181b22] border border-emerald-500/40 rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-5 text-center">
+            <div className="w-14 h-14 bg-emerald-500/20 border border-emerald-500/40 rounded-full flex items-center justify-center mx-auto text-emerald-400">
+              <CheckCircle2 className="w-8 h-8" />
+            </div>
+
+            <div>
+              <h3 className="text-lg font-black text-emerald-400">Order Item Saved!</h3>
+              <p className="text-xs text-slate-300 mt-1">
+                <strong className="text-amber-400">{lastSubmittedOrderData.jewelleryItem}</strong> (Sheet: {lastSubmittedOrderData.orderSheetNo}) for <strong className="text-white">{lastSubmittedOrderData.customerName}</strong> has been added and is syncing to Google Sheets.
+              </p>
+            </div>
+
+            <div className="bg-[#111318] border border-slate-800 rounded-xl p-3.5 text-xs text-slate-400">
+              Does this customer have more jewellery items in the same order?
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <button
+                onClick={handleAddAnotherItemSameCustomer}
+                className="flex-1 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black py-3 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-amber-500/20 cursor-pointer"
+              >
+                <PlusCircle className="w-4 h-4" /> + Add Another Item
+              </button>
+              <button
+                onClick={handleFinishAddingItems}
+                className="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Check className="w-4 h-4 text-emerald-400" /> Done (Go to Orders)
               </button>
             </div>
           </div>
@@ -4889,23 +4922,23 @@ export default function App() {
       )}
 
       {previewImage && (
-        <div 
-          onClick={() => setPreviewImage(null)} 
-          className="fixed inset-0 bg-black/90 backdrop-blur-md z-50 flex items-center justify-center p-4 cursor-zoom-out"
+        <div
+          onClick={() => setPreviewImage(null)}
+          className="fixed inset-0 bg-black/90 backdrop-blur-sm z-50 flex items-center justify-center p-4"
         >
-          <div className="relative max-w-4xl w-full flex flex-col items-center">
-            <button 
-              onClick={() => setPreviewImage(null)} 
-              className="absolute -top-12 right-0 bg-slate-800/80 hover:bg-red-500 text-white px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
+          <div className="relative max-w-4xl max-h-[90vh] flex flex-col items-center">
+            <button
+              onClick={() => setPreviewImage(null)}
+              className="absolute -top-10 right-0 bg-slate-800 hover:bg-red-600 text-white px-3 py-1 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
             >
-              <X className="w-4 h-4" /> Close Preview
+              <X className="w-4 h-4" /> Close
             </button>
-            <img 
-              src={previewImage} 
-              alt="Full Size Product" 
+            <img
+              src={previewImage}
+              alt="Full Size Product"
               referrerPolicy="no-referrer"
               onClick={(e) => e.stopPropagation()}
-              className="max-h-[82vh] max-w-full rounded-2xl object-contain border border-slate-700 shadow-2xl cursor-default"
+              className="max-w-full max-h-[85vh] rounded-2xl object-contain border border-amber-500/40 shadow-2xl"
             />
           </div>
         </div>
