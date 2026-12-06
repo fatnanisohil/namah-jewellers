@@ -402,15 +402,24 @@ export default function App() {
             const rawGoldRate = serverOrder.goldRate || serverOrder['Gold Rate'] || serverOrder['Gold Rate 24KT'] || localMatch?.goldRate || '';
 
             const resolvedOrderType = serverOrder.orderType || localMatch?.orderType || '';
-            const resolvedProductStatus =
-              isAsItIsHmPendingType(resolvedOrderType) &&
-              (!serverOrder.productStatus || String(serverOrder.productStatus).toLowerCase().includes('under process') || String(serverOrder.productStatus).toLowerCase().includes('not assign'))
-                ? 'Ready but bill pending'
-                : serverOrder.productStatus;
+            const rawStatus = String(
+              serverOrder.productStatus || serverOrder['Product Status'] || ''
+            ).trim();
+            let normalizedStatus = rawStatus;
+
+            if (rawStatus.toLowerCase().includes('bill pending') || isAsItIsHmPendingType(resolvedOrderType)) {
+              normalizedStatus = 'Ready but bill pending';
+            } else if (rawStatus.toLowerCase().includes('process')) {
+              normalizedStatus = 'Under Process';
+            } else if (rawStatus.toLowerCase() === 'packed') {
+              normalizedStatus = 'Packed';
+            } else if (rawStatus.toLowerCase() === 'delivered') {
+              normalizedStatus = 'Delivered';
+            }
 
             return {
               ...serverOrder,
-              productStatus: resolvedProductStatus,
+              productStatus: normalizedStatus,
               customerName: toProperCase(serverOrder.customerName),
               jewelleryItem: toProperCase(serverOrder.jewelleryItem),
               karigarName: toProperCase(serverOrder.karigarName),
