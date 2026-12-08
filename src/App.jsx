@@ -2129,7 +2129,7 @@ export default function App() {
                           hedgingStats.rows.map((r, idx) => (
                             <tr key={`${r.orderSheetNo}-${idx}`} className="hover:bg-slate-800/30">
                               <td className="py-2.5 px-3 font-bold text-amber-400">{r.orderSheetNo}</td>
-                              <td className="py-2.5 px-3 text-slate-300">{r.orderTakenDate}</td>
+                              <td className="py-2.5 px-3 font-mono text-slate-300">{formatDDMM(r.orderTakenDate)}</td>
                               <td className="py-2.5 px-3 text-slate-300">{r.orderType}</td>
                               <td className="py-2.5 px-3 font-bold text-white">
                                 {r.purity} <span className="text-amber-400">({r.purityPct}%)</span>
