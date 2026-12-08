@@ -4177,8 +4177,9 @@ export default function App() {
                   </div>
 
                   <div>
-                    <label className="block text-xs text-slate-400 mb-1">Gold Rate 24KT (₹)</label>
+                    <label className="block text-xs text-slate-400 mb-1">Gold Rate 24KT (₹) *</label>
                     <input
+                      required
                       type="number"
                       placeholder="e.g. 78500"
                       className="w-full bg-[#181b22] border border-amber-500/40 rounded-lg px-2.5 py-2 text-sm text-amber-300 font-semibold"
