@@ -4117,8 +4117,9 @@ export default function App() {
                 <h4 className="text-xs font-bold text-amber-400 uppercase">Gold, Diamond, Color Stone & Advance Specifications</h4>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   <div>
-                    <label className="block text-xs text-slate-400 mb-1">Gold Wt (g)</label>
+                    <label className="block text-xs text-slate-400 mb-1">Gold Wt (g) *</label>
                     <input
+                      required
                       type="text"
                       placeholder="e.g. 45.2"
                       className="w-full bg-[#181b22] border border-slate-800 rounded-lg px-2.5 py-2 text-sm text-slate-200"
