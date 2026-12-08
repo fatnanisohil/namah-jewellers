@@ -407,8 +407,11 @@ export default function App() {
   const fetchOrdersFromSheet = async () => {
     setLoading(true);
     try {
-      const response = await fetch(GOOGLE_SHEETS_API_URL);
+      // Cache-busting timestamp prevents mobile browsers from serving stale status responses
+      const separator = GOOGLE_SHEETS_API_URL.includes('?') ? '&' : '?';
+      const response = await fetch(`${GOOGLE_SHEETS_API_URL}${separator}t=${Date.now()}`);
       const data = await response.json();
+
       if (Array.isArray(data)) {
         setOrders(prevOrders => {
           const merged = data.map((serverOrder, index) => {
@@ -435,17 +438,31 @@ export default function App() {
             const rawStatus = String(
               serverOrder.productStatus || serverOrder['Product Status'] || ''
             ).trim();
+            const lowerStatus = rawStatus.toLowerCase();
             let normalizedStatus = rawStatus;
 
-            if (rawStatus.toLowerCase().includes('bill pending') || isAsItIsHmPendingType(resolvedOrderType)) {
-              normalizedStatus = 'Ready but bill pending';
-            } else if (rawStatus.toLowerCase().includes('process')) {
-              normalizedStatus = 'Under Process';
-            } else if (rawStatus.toLowerCase() === 'packed') {
-              normalizedStatus = 'Packed';
-            } else if (rawStatus.toLowerCase() === 'delivered') {
+            // Check Packed & Delivered FIRST so "AS IT IS (HM PENDING)" orders can advance to Packed/Delivered
+            if (lowerStatus === 'delivered') {
               normalizedStatus = 'Delivered';
+            } else if (lowerStatus === 'packed') {
+              normalizedStatus = 'Packed';
+            } else if (lowerStatus.includes('bill pending') || isAsItIsHmPendingType(resolvedOrderType)) {
+              normalizedStatus = 'Ready but bill pending';
+            } else if (lowerStatus.includes('process')) {
+              normalizedStatus = 'Under Process';
             }
+
+            // Protect recent manual status changes for 20s so an overlapping sync doesn't revert them
+            const isStatusLocked = localMatch?._statusLockedUntil && Date.now() < localMatch._statusLockedUntil;
+            if (isStatusLocked && localMatch.productStatus) {
+              normalizedStatus = localMatch.productStatus;
+            }
+
+            // Ignore invalid/error Drive links from server if local preview still exists
+            const cleanServerLink =
+              serverOrder.productImageLink && !String(serverOrder.productImageLink).startsWith('UPLOAD_ERROR')
+                ? serverOrder.productImageLink
+                : '';
 
             return {
               ...serverOrder,
@@ -462,13 +479,23 @@ export default function App() {
               dailyRemarks: serverOrder.dailyRemarks || '',
               imagePreviewLocal: localMatch?.imagePreviewLocal || serverOrder.imagePreviewLocal,
               imageBase64: localMatch?.imageBase64 || serverOrder.imageBase64,
-              productImageLink: localMatch?.imagePreviewLocal || localMatch?.imageBase64 || serverOrder.productImageLink,
+              productImageLink: localMatch?.imagePreviewLocal || localMatch?.imageBase64 || cleanServerLink,
               isOn: serverOrder.isOn,
               _fetchIndex: index,
-              _localTimestamp: localMatch?._localTimestamp || 0
+              _localTimestamp: localMatch?._localTimestamp || 0,
+              _statusLockedUntil: isStatusLocked ? localMatch._statusLockedUntil : 0
             };
           });
-          return merged;
+
+          // Preserve brand-new optimistic orders submitted within the last 20s that haven't appeared in Sheet yet
+          const pendingLocalOrders = prevOrders.filter(
+            localOrd =>
+              localOrd._localTimestamp &&
+              Date.now() - localOrd._localTimestamp < 20000 &&
+              !merged.some(m => isSameOrderRow(m, localOrd))
+          );
+
+          return [...pendingLocalOrders, ...merged];
         });
       }
     } catch (error) {
@@ -821,14 +848,17 @@ export default function App() {
       return;
     }
 
+    const updatedAt = Date.now();
+
     setOrders(prev => prev.map(o =>
-      isSameOrderRow(o, targetOrder) ? { ...o, productStatus: newStatus } : o
+      isSameOrderRow(o, targetOrder)
+        ? { ...o, productStatus: newStatus, _statusLockedUntil: updatedAt + 15000 }
+        : o
     ));
 
     try {
       const payload = new URLSearchParams();
       payload.append('action', 'updateStatus');
-      payload.append('rowIndex', targetOrder.rowIndex || '');
       payload.append('orderSheetNo', targetOrder.orderSheetNo || '');
       payload.append('customerName', targetOrder.customerName || '');
       payload.append('contactNumber', targetOrder.contactNumber || '');
@@ -842,6 +872,7 @@ export default function App() {
       });
     } catch (err) {
       console.error("Failed to update product status:", err);
+      alert("⚠️ Status failed to sync with Google Sheets. Please check your internet connection.");
     }
   };
 
