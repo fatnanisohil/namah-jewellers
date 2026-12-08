@@ -70,6 +70,12 @@ const toProperCase = (str) => {
   return str.toLowerCase().replace(/\b\w/g, (char) => char.toUpperCase());
 };
 
+const [hedgingPeriod, setHedgingPeriod] = useState('DAILY'); // 'DAILY' | 'WEEKLY' | 'MONTHLY'
+  const [hedgingCustomDate, setHedgingCustomDate] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
+
 // Normalize text for strict 5-field matching (treats empty and 'NA' consistently)
 const normField = (val) => {
   const s = String(val ?? '').trim().toUpperCase();
@@ -1552,6 +1558,122 @@ export default function App() {
     });
   }, [baseFilteredOrdersForStats, filterStatus]);
 
+  const hedgingStats = useMemo(() => {
+    const parseAnyDate = (raw) => {
+      if (!raw) return null;
+      const str = String(raw).trim();
+      // Handle DD/MM/YYYY or DD-MM-YYYY
+      const dmy = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+      if (dmy) {
+        return new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]));
+      }
+      // Handle YYYY-MM-DD
+      const ymd = str.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+      if (ymd) {
+        return new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]));
+      }
+      const parsed = new Date(str);
+      return isNaN(parsed.getTime()) ? null : parsed;
+    };
+
+    const refDate = parseAnyDate(hedgingCustomDate) || new Date();
+    refDate.setHours(0, 0, 0, 0);
+
+    const startOfWeek = new Date(refDate);
+    const dayOfWeek = startOfWeek.getDay(); // 0 = Sun, 1 = Mon
+    const diffToMon = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+    startOfWeek.setDate(startOfWeek.getDate() + diffToMon);
+    startOfWeek.setHours(0, 0, 0, 0);
+
+    const endOfWeek = new Date(startOfWeek);
+    endOfWeek.setDate(startOfWeek.getDate() + 6);
+    endOfWeek.setHours(23, 59, 59, 999);
+
+    const allowedTypes = [
+      'NEW',
+      'AS IT IS (HM PENDING) NO CHANGE',
+      'CUSTOMIZATION IN PRODUCT'
+    ];
+
+    let totalGrossWeight = 0;
+    let totalPureWeight = 0;
+    let totalGoldSaleValue = 0;
+    let weighted24kNumerator = 0;
+    const rows = [];
+
+    orders.forEach((order) => {
+      const oType = String(order.orderType || '').trim().toUpperCase();
+      if (!allowedTypes.includes(oType)) return; // Excludes CLIENT REPAIR
+
+      const orderDate = parseAnyDate(order.orderTakenDate || order.deliveryDate);
+      if (!orderDate) return;
+      orderDate.setHours(0, 0, 0, 0);
+
+      let isInPeriod = false;
+      if (hedgingPeriod === 'DAILY') {
+        isInPeriod =
+          orderDate.getFullYear() === refDate.getFullYear() &&
+          orderDate.getMonth() === refDate.getMonth() &&
+          orderDate.getDate() === refDate.getDate();
+      } else if (hedgingPeriod === 'WEEKLY') {
+        isInPeriod = orderDate >= startOfWeek && orderDate <= endOfWeek;
+      } else if (hedgingPeriod === 'MONTHLY') {
+        isInPeriod =
+          orderDate.getFullYear() === refDate.getFullYear() &&
+          orderDate.getMonth() === refDate.getMonth();
+      }
+
+      if (!isInPeriod) return;
+
+      const grossWt = parseFloat(String(order.goldWeight || order['Gold Weight(g)'] || '0').replace(/[^\d.]/g, '')) || 0;
+      const rate24k = parseFloat(String(order.goldRate || dailyGoldRate || '0').replace(/[^\d.]/g, '')) || 0;
+      if (grossWt <= 0 || rate24k <= 0) return;
+
+      const purityStr = String(order.purity || '').toUpperCase();
+      let purityPct = 60;
+      if (purityStr.includes('22')) purityPct = 92;
+      else if (purityStr.includes('18')) purityPct = 76;
+      else purityPct = 60;
+
+      const purityFactor = purityPct / 100;
+      const effectiveRate = rate24k * purityFactor; // e.g. 13210 * 92% = 12153.2
+      const pureWt = grossWt * purityFactor;
+      const lineValue = grossWt * effectiveRate;
+
+      totalGrossWeight += grossWt;
+      totalPureWeight += pureWt;
+      totalGoldSaleValue += lineValue;
+      weighted24kNumerator += pureWt * rate24k;
+
+      rows.push({
+        orderSheetNo: order.orderSheetNo,
+        customerName: order.customerName,
+        orderType: oType,
+        orderTakenDate: order.orderTakenDate,
+        purity: order.purity || `${purityPct}%`,
+        purityPct,
+        grossWt,
+        pureWt,
+        rate24k,
+        effectiveRate,
+        lineValue
+      });
+    });
+
+    const avgPuritySaleRate = totalGrossWeight > 0 ? totalGoldSaleValue / totalGrossWeight : 0;
+    const avg24kHedgeRate = totalPureWeight > 0 ? weighted24kNumerator / totalPureWeight : 0;
+
+    return {
+      rows,
+      totalOrders: rows.length,
+      totalGrossWeight,
+      totalPureWeight,
+      totalGoldSaleValue,
+      avgPuritySaleRate,
+      avg24kHedgeRate
+    };
+  }, [orders, hedgingPeriod, hedgingCustomDate, dailyGoldRate]);
+
   if (!isLoggedIn) {
     return (
       <div className="min-h-screen bg-[#111318] text-slate-100 flex items-center justify-center p-4 font-sans">
@@ -1888,7 +2010,7 @@ export default function App() {
       <main className="flex-1 p-3 sm:p-6 max-w-[1450px] w-full mx-auto space-y-5 sm:space-y-6">
         {activeTab === 'dashboard' && (
           <>
-            <div className="flex items-center gap-2 mb-4">
+            <div className="flex flex-wrap items-center gap-2 mb-4">
               <button
                 onClick={() => setShowNewBI(false)}
                 className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer ${
@@ -1907,7 +2029,130 @@ export default function App() {
               </button>
             </div>
 
-            {showNewBI && <ExecutiveDashboard orders={orders} />}
+            {showNewBI ? (
+              <ExecutiveDashboard orders={orders} />
+            ) : (
+              <div className="space-y-6">
+                {/* GOLD HEDGING & AVERAGE SALE RATE SECTION */}
+                <div className="bg-[#181b22] border border-amber-500/30 rounded-2xl p-5 space-y-5 shadow-xl">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+                    <div>
+                      <h2 className="text-base font-black tracking-wide text-amber-400 flex items-center gap-2">
+                        GOLD HEDGING & AVERAGE SALE RATE
+                      </h2>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Includes <span className="text-slate-200 font-semibold">New</span>, <span className="text-slate-200 font-semibold">As It Is (HM Pending) No Change</span> & <span className="text-slate-200 font-semibold">Customization</span> • Excludes Client Repair (22K = 92%, 18K = 76%, Other = 60%)
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {/* Period Switcher */}
+                      <div className="flex bg-[#111318] p-1 rounded-xl border border-slate-800">
+                        {['DAILY', 'WEEKLY', 'MONTHLY'].map((period) => (
+                          <button
+                            key={period}
+                            type="button"
+                            onClick={() => setHedgingPeriod(period)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
+                              hedgingPeriod === period
+                                ? 'bg-amber-500 text-slate-950 shadow'
+                                : 'text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {period}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Reference Date Picker */}
+                      <input
+                        type="date"
+                        value={hedgingCustomDate}
+                        onChange={(e) => setHedgingCustomDate(e.target.value)}
+                        className="bg-[#111318] border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white font-bold focus:border-amber-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Summary KPI Cards */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                    <div className="bg-[#111318] border border-slate-800 rounded-xl p-3.5">
+                      <div className="text-[11px] font-bold text-slate-400 uppercase">Eligible Orders</div>
+                      <div className="text-xl font-black text-white mt-1">{hedgingStats.totalOrders}</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">Repair orders excluded</div>
+                    </div>
+
+                    <div className="bg-[#111318] border border-slate-800 rounded-xl p-3.5">
+                      <div className="text-[11px] font-bold text-slate-400 uppercase">Gross Gold Weight</div>
+                      <div className="text-xl font-black text-slate-100 mt-1">{hedgingStats.totalGrossWeight.toFixed(3)} g</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">22K / 18K / 14K combined</div>
+                    </div>
+
+                    <div className="bg-[#111318] border border-amber-500/30 rounded-xl p-3.5">
+                      <div className="text-[11px] font-bold text-amber-400 uppercase">Pure Gold Weight (24K)</div>
+                      <div className="text-xl font-black text-amber-300 mt-1">{hedgingStats.totalPureWeight.toFixed(3)} g</div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">Exact 24K hedge quantity</div>
+                    </div>
+
+                    <div className="bg-[#111318] border border-emerald-500/30 rounded-xl p-3.5">
+                      <div className="text-[11px] font-bold text-emerald-400 uppercase">Avg Purity Sale Rate</div>
+                      <div className="text-xl font-black text-emerald-300 mt-1">₹{hedgingStats.avgPuritySaleRate.toFixed(2)}</div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">Weighted per gram sold</div>
+                    </div>
+
+                    <div className="bg-gradient-to-br from-amber-500/15 to-amber-600/5 border border-amber-500/40 rounded-xl p-3.5">
+                      <div className="text-[11px] font-bold text-amber-300 uppercase">Avg 24K Hedge Rate</div>
+                      <div className="text-xl font-black text-amber-400 mt-1">₹{hedgingStats.avg24kHedgeRate.toFixed(2)}</div>
+                      <div className="text-[11px] text-slate-300 mt-0.5">24K benchmark average</div>
+                    </div>
+                  </div>
+
+                  {/* Breakdown Table */}
+                  <div className="overflow-x-auto border border-slate-800 rounded-xl">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-[#111318] text-slate-400 border-b border-slate-800 uppercase text-[10px]">
+                          <th className="py-2.5 px-3">Order #</th>
+                          <th className="py-2.5 px-3">Date</th>
+                          <th className="py-2.5 px-3">Order Type</th>
+                          <th className="py-2.5 px-3">Purity (%)</th>
+                          <th className="py-2.5 px-3 text-right">24K Rate</th>
+                          <th className="py-2.5 px-3 text-right">Calc Rate (Rate × %)</th>
+                          <th className="py-2.5 px-3 text-right">Gross Wt</th>
+                          <th className="py-2.5 px-3 text-right">Pure Wt (24K)</th>
+                          <th className="py-2.5 px-3 text-right">Gold Value</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70">
+                        {hedgingStats.rows.length === 0 ? (
+                          <tr>
+                            <td colSpan={9} className="py-6 text-center text-slate-500">
+                              No eligible gold orders found for this {hedgingPeriod.toLowerCase()} period.
+                            </td>
+                          </tr>
+                        ) : (
+                          hedgingStats.rows.map((r, idx) => (
+                            <tr key={`${r.orderSheetNo}-${idx}`} className="hover:bg-slate-800/30">
+                              <td className="py-2.5 px-3 font-bold text-amber-400">{r.orderSheetNo}</td>
+                              <td className="py-2.5 px-3 text-slate-300">{r.orderTakenDate}</td>
+                              <td className="py-2.5 px-3 text-slate-300">{r.orderType}</td>
+                              <td className="py-2.5 px-3 font-bold text-white">
+                                {r.purity} <span className="text-amber-400">({r.purityPct}%)</span>
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono text-slate-300">₹{r.rate24k.toFixed(2)}</td>
+                              <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-400">₹{r.effectiveRate.toFixed(2)}</td>
+                              <td className="py-2.5 px-3 text-right font-mono text-slate-200">{r.grossWt.toFixed(3)}g</td>
+                              <td className="py-2.5 px-3 text-right font-mono font-bold text-amber-300">{r.pureWt.toFixed(3)}g</td>
+                              <td className="py-2.5 px-3 text-right font-mono text-white">₹{r.lineValue.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
           </>
         )}
 
