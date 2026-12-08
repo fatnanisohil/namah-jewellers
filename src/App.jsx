@@ -84,6 +84,17 @@ const normPhone = (val) => {
   return digits.length >= 10 ? digits.slice(-10) : digits;
 };
 
+// Extract the maximum numeric value from a single weight or a range (e.g., "12-15g", "10 to 12.5", "14/16")
+const extractMaxGoldWeight = (rawVal) => {
+  if (rawVal === null || rawVal === undefined) return 0;
+  const str = String(rawVal).trim();
+  if (!str) return 0;
+  const matches = str.match(/\d+(?:\.\d+)?/g);
+  if (!matches || matches.length === 0) return 0;
+  const numbers = matches.map(Number).filter((n) => !isNaN(n));
+  return numbers.length > 0 ? Math.max(...numbers) : 0;
+};
+
 // Helper to check if orderType is AS IT IS (HM PENDING) NO CHANGE
 const isAsItIsHmPendingType = (orderType) => {
   return String(orderType || '').trim().toUpperCase() === 'AS IT IS (HM PENDING) NO CHANGE';
@@ -406,6 +417,20 @@ export default function App() {
             const rawAdvance = serverOrder.advanceAmount || serverOrder['Advance Amount'] || serverOrder.advance || localMatch?.advanceAmount || '';
             const rawGoldRate = serverOrder.goldRate || serverOrder['Gold Rate'] || serverOrder['Gold Rate 24KT'] || localMatch?.goldRate || '';
 
+            const serverInitialGold =
+              serverOrder.initialGoldWeight ||
+              serverOrder['Initial Gold Weight'] ||
+              serverOrder['Order Gold Weight'] ||
+              serverOrder['Form Gold Weight'] ||
+              '';
+
+            const resolvedInitialGoldWeight =
+              serverInitialGold ||
+              localMatch?.initialGoldWeight ||
+              serverOrder.goldWeight ||
+              serverOrder['Gold Weight(g)'] ||
+              '';
+
             const resolvedOrderType = serverOrder.orderType || localMatch?.orderType || '';
             const rawStatus = String(
               serverOrder.productStatus || serverOrder['Product Status'] || ''
@@ -424,6 +449,7 @@ export default function App() {
 
             return {
               ...serverOrder,
+              initialGoldWeight: resolvedInitialGoldWeight,
               productStatus: normalizedStatus,
               customerName: toProperCase(serverOrder.customerName),
               jewelleryItem: toProperCase(serverOrder.jewelleryItem),
@@ -621,6 +647,7 @@ export default function App() {
 
     const submissionData = {
       ...formData,
+      initialGoldWeight: formData.goldWeight,
       jewelleryItem: finalJewelleryItem,
       productImageLink: formData.imageBase64 || formData.imagePreviewLocal || '',
       productStatus: initialStatus,
@@ -829,8 +856,16 @@ export default function App() {
     const isHmPending = isAsItIsHmPendingType(selectedOrderForKarigar.orderType);
     const resolvedStatus = isHmPending ? 'Ready but bill pending' : 'Under Process';
 
+    // Keep the original first-form gold weight intact for hedging calculations
+    const preservedInitialGoldWeight =
+      selectedOrderForKarigar.initialGoldWeight ||
+      selectedOrderForKarigar.goldWeight ||
+      selectedOrderForKarigar['Gold Weight(g)'] ||
+      '';
+
     const updatedOrder = {
       ...selectedOrderForKarigar,
+      initialGoldWeight: preservedInitialGoldWeight,
       karigarName: data.get('karigarName'),
       karigarDod: extractDateOnly(data.get('karigarDod')),
       'Gold Weight(g)': data.get('goldWeight'),
@@ -1622,7 +1657,17 @@ export default function App() {
 
       if (!isInPeriod) return;
 
-      const grossWt = parseFloat(String(order.goldWeight || order['Gold Weight(g)'] || '0').replace(/[^\d.]/g, '')) || 0;
+      // Use first-form gold weight (initialGoldWeight) and pick max if a range is entered (e.g., "12-15g" -> 15)
+      const firstFormRawWeight =
+        order.initialGoldWeight ??
+        order['Initial Gold Weight'] ??
+        order['Order Gold Weight'] ??
+        order['Form Gold Weight'] ??
+        order.goldWeight ??
+        order['Gold Weight(g)'] ??
+        '';
+
+      const grossWt = extractMaxGoldWeight(firstFormRawWeight);
       const rate24k = parseFloat(String(order.goldRate || order['Gold Rate'] || '0').replace(/[^\d.]/g, '')) || 0;
       if (grossWt <= 0 || rate24k <= 0) return;
 
@@ -4361,7 +4406,7 @@ export default function App() {
                     <input
                       required
                       type="text"
-                      placeholder="e.g. 45.2"
+                      placeholder="e.g. 45.2 or 40-45"
                       className="w-full bg-[#181b22] border border-slate-800 rounded-lg px-2.5 py-2 text-sm text-slate-200"
                       value={formData.goldWeight}
                       onChange={(e) => setFormData({ ...formData, goldWeight: e.target.value })}
@@ -4584,16 +4629,16 @@ export default function App() {
                       placeholder="Search Order No, Tag, Item..."
                       value={karigarSearchQuery}
                       onChange={(e) => setKarigarSearchQuery(e.target.value)}
-                      className="w-full bg-[#111318] text-white px-4 py-2 pl-9 rounded-xl border border-slate-700 focus:outline-none focus:border-amber-500 text-xs"
+                      className="w-full bg-[#111318] border border-slate-700/80 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-amber-500"
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 bg-[#111317] p-1.5 rounded-xl border border-slate-800">
+                  <div className="grid grid-cols-2 sm:flex bg-[#111317] p-1.5 rounded-2xl border border-slate-800 gap-1">
                     <button
                       onClick={() => { setKarigarSubTab('Amardeep'); setSelectedKarigarTagFilter('ALL'); }}
-                      className={`px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                         karigarSubTab === 'Amardeep'
-                          ? 'bg-amber-500 text-slate-950 shadow-md font-extrabold'
+                          ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-extrabold shadow-md'
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
@@ -4601,9 +4646,9 @@ export default function App() {
                     </button>
                     <button
                       onClick={() => { setKarigarSubTab('Gautam'); setSelectedKarigarTagFilter('ALL'); }}
-                      className={`px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                         karigarSubTab === 'Gautam'
-                          ? 'bg-amber-500 text-slate-950 shadow-md font-extrabold'
+                          ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-extrabold shadow-md'
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
@@ -4613,71 +4658,106 @@ export default function App() {
                 </div>
               </div>
 
-              {/* REMINDERS / FOLLOW-UP SECTION FOR AMARDEEP / GAUTAM */}
-              <div className="bg-[#111318] border border-amber-500/30 rounded-2xl p-3.5 sm:p-4 space-y-3 shadow-lg">
-                <div className="flex justify-between items-center border-b border-slate-800 pb-2.5 gap-2">
-                  <h4 className="text-[11px] sm:text-xs font-black text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
-                    <Bell className="w-4 h-4 text-amber-400 animate-bounce shrink-0" /> {karigarSubTab}'s Reminders ({currentExecReminders.length})
+              <div className="flex flex-wrap items-center gap-2 bg-[#111318] p-2 rounded-2xl border border-slate-800/80">
+                <button
+                  onClick={() => { setKarigarTimelineTab('ALL'); setSelectedKarigarTagFilter('ALL'); }}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    karigarTimelineTab === 'ALL'
+                      ? 'bg-amber-500 text-slate-950 font-black'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  All Orders ({targetKarigarList.length})
+                </button>
+
+                <button
+                  onClick={() => { setKarigarTimelineTab('OVERDUE'); setSelectedKarigarTagFilter('ALL'); }}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    karigarTimelineTab === 'OVERDUE'
+                      ? 'bg-red-500 text-white font-black'
+                      : 'bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500/20'
+                  }`}
+                >
+                  🔴 Overdue ({overdueCount})
+                </button>
+
+                <button
+                  onClick={() => { setKarigarTimelineTab('TODAY'); setSelectedKarigarTagFilter('ALL'); }}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    karigarTimelineTab === 'TODAY'
+                      ? 'bg-amber-500 text-slate-950 font-black'
+                      : 'bg-amber-500/10 text-amber-400 border border-amber-500/30 hover:bg-amber-500/20'
+                  }`}
+                >
+                  🟡 Today ({todayCount})
+                </button>
+
+                <button
+                  onClick={() => { setKarigarTimelineTab('UPCOMING'); setSelectedKarigarTagFilter('ALL'); }}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    karigarTimelineTab === 'UPCOMING'
+                      ? 'bg-emerald-500 text-slate-950 font-black'
+                      : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/20'
+                  }`}
+                >
+                  🟢 Upcoming ({upcomingCount})
+                </button>
+
+                <button
+                  onClick={() => {
+                    setReminderTargetExec(karigarSubTab);
+                    setShowAddReminderModal(true);
+                  }}
+                  className="w-full sm:w-auto sm:ml-auto justify-center px-3.5 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/40 text-indigo-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all"
+                >
+                  <Bell className="w-3.5 h-3.5 text-indigo-400" /> + Set Reminder for {karigarSubTab}
+                </button>
+              </div>
+
+              {currentExecReminders.length > 0 && (
+                <div className="bg-[#111318] border border-indigo-500/30 rounded-2xl p-4 space-y-2.5 shadow-xl">
+                  <h4 className="text-xs font-black text-indigo-400 uppercase flex items-center gap-1.5">
+                    <Bell className="w-3.5 h-3.5" /> Scheduled Reminders for {karigarSubTab} ({currentExecReminders.length})
                   </h4>
-                  <button
-                    onClick={() => {
-                      setReminderTargetExec(karigarSubTab);
-                      setShowAddReminderModal(true);
-                    }}
-                    className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-[11px] flex items-center gap-1 transition-all shadow-md cursor-pointer shrink-0"
-                  >
-                    <PlusCircle className="w-3.5 h-3.5" /> Add Reminder
-                  </button>
-                </div>
-
-                {currentExecReminders.length === 0 ? (
-                  <p className="text-xs text-slate-500 text-center py-2">
-                    No active reminders for {karigarSubTab}. Click "+ Add Reminder" to schedule one.
-                  </p>
-                ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                    {currentExecReminders.map((rem) => {
-                      const isOverdue = rem.reminderDate < todayDateStr;
-                      const isDueToday = rem.reminderDate === todayDateStr;
-                      return (
-                        <div
-                          key={rem.id}
-                          className={`p-3 rounded-xl border flex justify-between items-start gap-2 transition-all ${
-                            isOverdue
-                              ? 'bg-red-500/10 border-red-500/40'
-                              : isDueToday
-                              ? 'bg-amber-500/10 border-amber-500/40'
-                              : 'bg-[#181b22] border-slate-800'
-                          }`}
-                        >
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-md ${
-                                isOverdue
-                                  ? 'bg-red-500/20 text-red-300 border border-red-500/30'
-                                  : isDueToday
-                                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                                  : 'bg-slate-800 text-slate-300'
-                              }`}>
-                                📅 {formatDDMM(rem.reminderDate)} {isOverdue ? '🚨 OVERDUE' : isDueToday ? '⭐ TODAY' : ''}
-                              </span>
-                              <span className="text-[10px] text-slate-400">By: <strong className="text-slate-200">{rem.setBy}</strong></span>
-                            </div>
-                            <p className="text-xs text-slate-100 font-semibold leading-snug pt-0.5">{rem.title}</p>
-                          </div>
+                    {currentExecReminders.map(rem => {
+                      const cleanRemDate = extractDateOnly(rem.date);
+                      const isOverdueRem = cleanRemDate < todayDateStr;
+                      const isTodayRem = cleanRemDate === todayDateStr;
 
+                      return (
+                        <div key={rem.id} className={`p-3 rounded-xl border text-xs flex justify-between items-start gap-2 ${
+                          isOverdueRem
+                            ? 'bg-red-500/10 border-red-500/40 text-red-200'
+                            : isTodayRem
+                            ? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
+                            : 'bg-[#181b22] border-slate-700 text-slate-200'
+                        }`}>
+                          <div className="space-y-1">
+                            <p className="font-bold">{rem.title}</p>
+                            <p className="text-[11px] font-mono opacity-80">
+                              Date: {formatDDMM(cleanRemDate)} {isOverdueRem ? '⚠️ OVERDUE' : isTodayRem ? '⭐ TODAY' : ''}
+                            </p>
+                            {rem.setBy && (
+                              <p className="text-[10px] text-indigo-300 font-semibold">
+                                Set by: {rem.setBy}
+                              </p>
+                            )}
+                          </div>
                           <button
                             onClick={async () => {
-                              setReminders(prev => prev.filter(item => item.id !== rem.id));
+                              setReminders(prev => prev.filter(r => r.id !== rem.id));
                               try {
-                                const params = new URLSearchParams({ action: 'deleteReminder', id: rem.id });
-                                await fetch(`${GOOGLE_SHEETS_API_URL}?${params.toString()}`, { method: 'GET' });
+                                const payload = new URLSearchParams();
+                                payload.append('action', 'deleteReminder');
+                                payload.append('id', rem.id);
+                                await fetch(GOOGLE_SHEETS_API_URL, { method: "POST", body: payload });
                               } catch (err) {
-                                console.error("Failed to delete reminder from Sheet:", err);
+                                console.error("Failed to delete reminder:", err);
                               }
                             }}
-                            title="Mark Done & Remove Reminder"
-                            className="p-1.5 text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10 rounded-lg transition-all cursor-pointer shrink-0"
+                            title="Delete Reminder"
+                            className="p-1 text-slate-400 hover:text-red-400 rounded-lg cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -4685,153 +4765,150 @@ export default function App() {
                       );
                     })}
                   </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
-                <button
-                  onClick={() => { setKarigarTimelineTab('ALL'); setSelectedKarigarTagFilter('ALL'); }}
-                  className={`px-3 py-2 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
-                    karigarTimelineTab === 'ALL'
-                      ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-md'
-                      : 'bg-[#111318] text-slate-300 border-slate-800 hover:border-slate-700'
-                  }`}
-                >
-                  All ({targetKarigarList.length})
-                </button>
-
-                <button
-                  onClick={() => { setKarigarTimelineTab('OVERDUE'); setSelectedKarigarTagFilter('ALL'); }}
-                  className={`px-3 py-2 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
-                    karigarTimelineTab === 'OVERDUE'
-                      ? 'bg-red-500 text-white border-red-500 shadow-md shadow-red-500/20'
-                      : 'bg-red-500/10 text-red-400 border-red-500/30 hover:bg-red-500/20'
-                  }`}
-                >
-                  🚨 Overdue ({overdueCount})
-                </button>
-
-                <button
-                  onClick={() => { setKarigarTimelineTab('TODAY'); setSelectedKarigarTagFilter('ALL'); }}
-                  className={`px-3 py-2 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
-                    karigarTimelineTab === 'TODAY'
-                      ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-md shadow-amber-500/20'
-                      : 'bg-amber-500/10 text-amber-300 border-amber-500/30 hover:bg-amber-500/20'
-                  }`}
-                >
-                  ⭐ Today's ({todayCount})
-                </button>
-
-                <button
-                  onClick={() => { setKarigarTimelineTab('UPCOMING'); setSelectedKarigarTagFilter('ALL'); }}
-                  className={`px-3 py-2 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
-                    karigarTimelineTab === 'UPCOMING'
-                      ? 'bg-emerald-500 text-slate-950 border-emerald-500 shadow-md shadow-emerald-500/20'
-                      : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20'
-                  }`}
-                >
-                  📅 Upcoming ({upcomingCount})
-                </button>
-              </div>
-
-              {Object.keys(karigarCounts).length > 0 && (
-                <div className="flex flex-wrap items-center gap-2 bg-[#111318] p-3 rounded-xl border border-slate-800/80 overflow-x-auto">
-                  <span className="text-[11px] font-bold text-slate-400 uppercase mr-1">Filter by Karigar:</span>
-                  <button
-                    onClick={() => setSelectedKarigarTagFilter('ALL')}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      selectedKarigarTagFilter === 'ALL'
-                        ? 'bg-amber-500 text-slate-950 font-extrabold shadow-sm'
-                        : 'bg-[#181b22] text-slate-300 border border-slate-700 hover:border-amber-500'
-                    }`}
-                  >
-                    All ({timelineFilteredList.length})
-                  </button>
-                  {Object.entries(karigarCounts).map(([kName, count], i) => (
-                    <button
-                      key={i}
-                      onClick={() => setSelectedKarigarTagFilter(selectedKarigarTagFilter === kName ? 'ALL' : kName)}
-                      className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                        selectedKarigarTagFilter === kName
-                          ? 'bg-amber-500 text-slate-950 font-extrabold shadow-sm'
-                          : 'bg-[#181b22] text-amber-300 border border-slate-700 hover:border-amber-500'
-                      }`}
-                    >
-                      {kName} <span className="opacity-80">({count})</span>
-                    </button>
-                  ))}
                 </div>
               )}
 
-              {karigarFilteredOrders.length === 0 ? (
-                <div className="text-center py-12 text-slate-500 text-sm">
-                  No active Karigar orders found in this category.
+              {Object.keys(karigarCounts).length > 0 && (
+                <div className="bg-[#111318] border border-slate-800/80 rounded-2xl p-3 sm:p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                      Filter by Karigar (Tap tag to view orders)
+                    </span>
+                    {selectedKarigarTagFilter !== 'ALL' && (
+                      <button
+                        onClick={() => setSelectedKarigarTagFilter('ALL')}
+                        className="text-[11px] text-amber-400 hover:underline font-bold cursor-pointer"
+                      >
+                        Clear Filter ✕
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      onClick={() => setSelectedKarigarTagFilter('ALL')}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                        selectedKarigarTagFilter === 'ALL'
+                          ? 'bg-amber-500 text-slate-950 border-amber-500 font-black'
+                          : 'bg-[#181b22] text-slate-300 border-slate-700/80 hover:border-amber-500/50'
+                      }`}
+                    >
+                      All Karigars ({timelineFilteredList.length})
+                    </button>
+
+                    {Object.entries(karigarCounts)
+                      .sort((a, b) => b[1] - a[1])
+                      .map(([kName, count], idx) => (
+                        <button
+                          key={idx}
+                          onClick={() => setSelectedKarigarTagFilter(selectedKarigarTagFilter === kName ? 'ALL' : kName)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                            selectedKarigarTagFilter === kName
+                              ? 'bg-amber-500 text-slate-950 border-amber-500 font-black shadow-md'
+                              : 'bg-[#181b22] text-slate-300 border-slate-700/80 hover:border-amber-500/50'
+                          }`}
+                        >
+                          {kName} <span className={`ml-1 px-1.5 py-0.5 rounded-md text-[10px] ${
+                            selectedKarigarTagFilter === kName ? 'bg-slate-950 text-amber-400' : 'bg-amber-500/15 text-amber-400'
+                          }`}>{count}</span>
+                        </button>
+                      ))}
+                  </div>
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-                  {karigarFilteredOrders.map((order, idx) => {
-                    const gWt = order['Gold Weight(g)'] || order.goldWeight;
-                    const dWt = order['Diamond Weight(ct)'] || order.diamondWeight;
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {karigarFilteredOrders.length === 0 ? (
+                  <p className="text-slate-500 text-sm col-span-3 text-center py-8">
+                    No active work orders found for {karigarSubTab} in this category.
+                  </p>
+                ) : (
+                  karigarFilteredOrders.map((order, idx) => {
                     const dodCat = getDODCategory(order.karigarDod);
 
                     return (
-                      <div key={idx} className={`bg-[#111318] border rounded-2xl p-4 sm:p-5 space-y-4 shadow-xl transition-all ${
-                        dodCat === 'OVERDUE' ? 'border-red-500/40' : dodCat === 'TODAY' ? 'border-amber-500/40' : 'border-slate-800/90 hover:border-amber-500/40'
+                      <div key={idx} className={`bg-[#111318] border rounded-2xl p-4 space-y-3 shadow-xl ${
+                        dodCat === 'OVERDUE'
+                          ? 'border-red-500/50'
+                          : dodCat === 'TODAY'
+                          ? 'border-amber-500/50'
+                          : 'border-slate-800/90'
                       }`}>
-                        <div className="flex justify-between items-start gap-2.5">
-                          <div className="flex items-center gap-3">
-                            <DriveImage
-                              order={order}
-                              size="w200"
-                              onClick={() => setPreviewImage(formatDriveUrl(order, 'w1600'))}
-                              className="w-12 h-12 rounded-xl object-cover bg-slate-900 border border-slate-700/60 shadow-md shrink-0 cursor-pointer"
-                            />
-                            <div>
-                              <span className="text-[11px] font-black text-amber-400 tracking-wider">{order.orderSheetNo}</span>
-                              <h4 className="text-sm sm:text-base font-bold text-slate-100 mt-0.5">{order.jewelleryItem}</h4>
-                              <p className="text-[11px] text-slate-400">
-                                Karigar: <strong className="text-amber-300">{order.karigarName || 'Not Assigned'}</strong>
-                              </p>
+                        <div className="flex items-start gap-3">
+                          <DriveImage
+                            order={order}
+                            size="w200"
+                            onClick={() => setPreviewImage(formatDriveUrl(order, 'w1600'))}
+                            className="w-16 h-16 rounded-xl object-cover bg-slate-900 border border-slate-700 shrink-0 cursor-pointer hover:scale-105 transition-transform"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <div className="flex justify-between items-start gap-2">
+                              <div>
+                                <h4 className="text-sm font-black text-amber-400">{order.orderSheetNo}</h4>
+                                <p className="text-[11px] text-slate-400 font-mono">Tag: {order.tagNumber || 'N/A'}</p>
+                                <p className="text-xs font-bold text-slate-200 mt-0.5 truncate">{order.jewelleryItem}</p>
+                              </div>
+                              <div className="flex flex-col items-end gap-1 shrink-0">
+                                <span className="px-2 py-0.5 bg-amber-500/10 text-amber-300 border border-amber-500/20 rounded-lg text-[10px] font-bold">
+                                  {order.karigarName || 'Not Assigned'}
+                                </span>
+                                {dodCat === 'OVERDUE' && (
+                                  <span className="px-2 py-0.5 bg-red-500/20 text-red-400 border border-red-500/40 rounded text-[9px] font-black">
+                                    OVERDUE
+                                  </span>
+                                )}
+                                {dodCat === 'TODAY' && (
+                                  <span className="px-2 py-0.5 bg-amber-500/20 text-amber-400 border border-amber-500/40 rounded text-[9px] font-black">
+                                    TODAY
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
-                          <span className={`px-2 py-1 border rounded-lg text-[10px] font-bold shrink-0 ${
-                            dodCat === 'OVERDUE'
-                              ? 'bg-red-500/15 text-red-400 border-red-500/30'
-                              : dodCat === 'TODAY'
-                              ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                              : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                          }`}>
-                            {dodCat === 'OVERDUE' ? '🚨 Overdue' : dodCat === 'TODAY' ? '⭐ Today' : 'Active'}
-                          </span>
                         </div>
 
-                        <div className="text-xs text-slate-300 space-y-1 bg-[#181b22] p-3 rounded-xl border border-slate-800/80">
-                          <p>Client: <strong>{order.customerName}</strong></p>
-                          <p>Tag: <span className="font-mono text-amber-400">{order.tagNumber}</span></p>
-                          <p>Purity: <strong>{order.purity || 'N/A'}</strong> | Color: <strong>{order.colorTone || 'N/A'}</strong></p>
+                        <div className="text-xs text-slate-300 space-y-1 bg-[#181b22] p-3 rounded-xl border border-slate-800">
+                          <p>Customer: <strong className="text-white">{order.customerName}</strong></p>
+                          <p>Gold: <strong>{order['Gold Weight(g)'] || order.goldWeight}g</strong> | Dia: <strong>{order['Diamond Weight(ct)'] || order.diamondWeight}ct</strong></p>
                           {order.colorStone && <p>Color Stone: <strong className="text-cyan-300">{order.colorStone}</strong></p>}
-                          {(gWt || dWt) && (
-                            <p>Weight: <strong className="text-amber-300">{gWt ? `${gWt}g Gold` : ''} {gWt && dWt ? '|' : ''} {dWt ? `${dWt}ct Dia` : ''}</strong></p>
+                          <p>Purity: <strong>{order.purity}</strong> | Tone: <strong>{order.colorTone || 'N/A'}</strong></p>
+                          <p>Karigar DOD: <strong className={dodCat === 'OVERDUE' ? 'text-red-400' : dodCat === 'TODAY' ? 'text-amber-400' : 'text-emerald-400'}>
+                            {formatDDMM(order.karigarDod)}
+                          </strong></p>
+                          {order.orderDescription && (
+                            <p className="text-slate-300 pt-1 border-t border-slate-700/50 break-words whitespace-normal">
+                              <span className="text-amber-400 font-semibold">Desc: </span>
+                              <span>{order.orderDescription}</span>
+                            </p>
                           )}
-                          <p>Karigar DOD: <strong className={dodCat === 'OVERDUE' ? 'text-red-400' : dodCat === 'TODAY' ? 'text-amber-300' : 'text-emerald-400'}>{formatDDMM(order.karigarDod)}</strong></p>
-                          <p className="text-[11px] text-slate-400 pt-1">
-                            Exec: <span className="text-blue-300 font-semibold">{order.orderPerson || 'Amardeep'}</span>
-                          </p>
+                          {order.dailyRemarks && (
+                            <p className="text-slate-300 pt-1 border-t border-slate-700/50 break-words whitespace-normal">
+                              <span className="text-purple-400 font-semibold">Remarks: </span>
+                              <span>{order.dailyRemarks}</span>
+                            </p>
+                          )}
                         </div>
 
-                        <div className="pt-2">
+                        <div className="flex gap-2">
+                          {isAuthorizedToEdit && (
+                            <button
+                              onClick={() => setSelectedOrderForKarigar(order)}
+                              className="flex-1 bg-slate-800 hover:bg-slate-700 text-amber-400 border border-amber-500/30 font-bold py-2.5 rounded-xl text-xs transition-all cursor-pointer"
+                            >
+                              Update Details
+                            </button>
+                          )}
                           <button
                             onClick={() => setWhatsappModalData(order)}
-                            className="w-full bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-slate-950 font-extrabold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-500/15 cursor-pointer"
+                            className="flex-1 bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-slate-950 font-black py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
                           >
-                            <Send className="w-3.5 h-3.5" /> View & Copy Slip
+                            <Send className="w-3.5 h-3.5" /> WhatsApp
                           </button>
                         </div>
                       </div>
                     );
-                  })}
-                </div>
-              )}
+                  })
+                )}
+              </div>
             </div>
           );
         })()}
@@ -4842,8 +4919,8 @@ export default function App() {
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
             <div className="flex justify-between items-center border-b border-slate-800 pb-2">
-              <h3 className="text-sm font-bold text-amber-400 flex items-center gap-1.5">
-                <Bell className="w-4 h-4" /> Set Follow-up Reminder
+              <h3 className="text-sm font-bold text-indigo-400 flex items-center gap-1.5">
+                <Bell className="w-4 h-4" /> Set Reminder for {reminderTargetExec}
               </h3>
               <button onClick={() => setShowAddReminderModal(false)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X className="w-4 h-4" />
@@ -4853,58 +4930,66 @@ export default function App() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                if (!reminderTitleInput.trim() || !reminderDateInput) return;
-
                 const newRem = {
                   id: Date.now().toString(),
                   executive: reminderTargetExec,
                   title: reminderTitleInput.trim(),
-                  reminderDate: reminderDateInput,
+                  date: reminderDateInput,
                   setBy: reminderSetByInput
                 };
-
                 setReminders(prev => [newRem, ...prev]);
                 setReminderTitleInput('');
                 setReminderDateInput('');
                 setShowAddReminderModal(false);
 
                 try {
-                  const params = new URLSearchParams({
-                    action: 'addReminder',
-                    id: newRem.id,
-                    executive: newRem.executive,
-                    title: newRem.title,
-                    reminderDate: newRem.reminderDate,
-                    setBy: newRem.setBy
+                  const payload = new URLSearchParams();
+                  payload.append('action', 'addReminder');
+                  payload.append('id', newRem.id);
+                  payload.append('executive', newRem.executive);
+                  payload.append('title', newRem.title);
+                  payload.append('date', newRem.date);
+                  payload.append('setBy', newRem.setBy);
+
+                  await fetch(GOOGLE_SHEETS_API_URL, {
+                    method: "POST",
+                    body: payload
                   });
-                  await fetch(`${GOOGLE_SHEETS_API_URL}?${params.toString()}`, { method: 'GET' });
                 } catch (err) {
-                  console.error("Error saving reminder to Sheet:", err);
+                  console.error("Failed to sync reminder to Google Sheet:", err);
                 }
               }}
               className="space-y-3 text-xs"
             >
               <div>
-                <label className="block text-slate-300 font-semibold mb-1">Assign Reminder To *</label>
+                <label className="block text-slate-300 font-semibold mb-1">Set By (Your Name) *</label>
                 <select
-                  value={reminderTargetExec}
-                  onChange={(e) => setReminderTargetExec(e.target.value)}
-                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-amber-400 font-bold focus:outline-none focus:border-amber-500 cursor-pointer"
+                  required
+                  value={reminderSetByInput}
+                  onChange={(e) => setReminderSetByInput(e.target.value)}
+                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-amber-400 font-bold focus:outline-none focus:border-indigo-500 cursor-pointer"
                 >
-                  <option value="Amardeep">Amardeep</option>
-                  <option value="Gautam">Gautam</option>
+                  <option value="Sohil" className="bg-[#181b22]">Sohil</option>
+                  <option value="Mohit" className="bg-[#181b22]">Mohit</option>
+                  <option value="Hema" className="bg-[#181b22]">Hema</option>
+                  <option value="Akansha" className="bg-[#181b22]">Akansha</option>
+                  <option value="Yogita" className="bg-[#181b22]">Yogita</option>
+                  <option value="Ziya" className="bg-[#181b22]">Ziya</option>
+                  <option value="Deepika" className="bg-[#181b22]">Deepika</option>
+                  <option value="Amardeep" className="bg-[#181b22]">Amardeep</option>
+                  <option value="Gautam" className="bg-[#181b22]">Gautam</option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-slate-300 font-semibold mb-1">Reminder Message / Task *</label>
-                <textarea
-                  rows="2"
+                <label className="block text-slate-300 font-semibold mb-1">Reminder Note / Order Sheet *</label>
+                <input
+                  type="text"
                   required
-                  placeholder="e.g. Call Karigar Ramesh regarding Order #8160 gold polish..."
+                  placeholder="e.g. Call Karigar for Sheet #8155..."
                   value={reminderTitleInput}
                   onChange={(e) => setReminderTitleInput(e.target.value)}
-                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-500"
+                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
                 />
               </div>
 
@@ -4915,34 +5000,21 @@ export default function App() {
                   required
                   value={reminderDateInput}
                   onChange={(e) => setReminderDateInput(e.target.value)}
-                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-500"
+                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
                 />
-              </div>
-
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1">Set By (Your Name) *</label>
-                <select
-                  value={reminderSetByInput}
-                  onChange={(e) => setReminderSetByInput(e.target.value)}
-                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-white font-semibold focus:outline-none focus:border-amber-500 cursor-pointer"
-                >
-                  {['Sohil', 'Mohit', 'Hema', 'Akansha', 'Yogita', 'Ziya', 'Deepika', 'Amardeep', 'Gautam'].map(person => (
-                    <option key={person} value={person}>{person}</option>
-                  ))}
-                </select>
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
                 <button
                   type="button"
                   onClick={() => setShowAddReminderModal(false)}
-                  className="px-3 py-1.5 bg-slate-800 text-slate-300 rounded-xl font-semibold cursor-pointer"
+                  className="px-3 py-1.5 bg-slate-800 text-slate-300 rounded-xl text-xs font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl cursor-pointer shadow-md"
+                  className="px-4 py-1.5 bg-indigo-500 hover:bg-indigo-600 text-white font-bold rounded-xl text-xs cursor-pointer"
                 >
                   Save Reminder
                 </button>
@@ -4952,7 +5024,7 @@ export default function App() {
         </div>
       )}
 
-      {/* EXPORT CSV FILTER MODAL (ORDERS TAB) */}
+      {/* ADVANCED FILTERED EXPORT CSV MODAL (ORDERS TAB) */}
       {showExportModal && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
@@ -4966,7 +5038,7 @@ export default function App() {
             </div>
 
             <p className="text-xs text-slate-400">
-              Filter orders to include in your CSV export by Promised DOD date range, Salesperson, Order Executive, and Product Status.
+              Filter orders by Promised DOD date range, Salesperson, Order Executive, and Product Status before exporting.
             </p>
 
             <div className="space-y-3 text-xs">
@@ -5030,6 +5102,7 @@ export default function App() {
                   <option value="Under Process" className="bg-[#181b22]">Under Process</option>
                   <option value="Ready but bill pending" className="bg-[#181b22]">Ready but bill pending</option>
                   <option value="Packed" className="bg-[#181b22]">Packed</option>
+                  {isAdminUser && <option value="Delivered" className="bg-[#181b22]">Delivered</option>}
                   <option value="--Not Assign--" className="bg-[#181b22]">--Not Assign--</option>
                 </select>
               </div>
@@ -5060,104 +5133,186 @@ export default function App() {
         </div>
       )}
 
-      {/* POST-SUBMISSION POPUP FOR ADDING ANOTHER ITEM FOR THE SAME CUSTOMER */}
+      {/* SUCCESS POPUP AFTER ADDING AN ITEM */}
       {submittedOrderSuccessModal && lastSubmittedOrderData && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#181b22] border border-emerald-500/40 rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl text-center">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mx-auto">
+        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-[#181b22] border border-emerald-500/40 rounded-2xl max-w-md w-full p-6 space-y-5 shadow-2xl text-center">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto text-emerald-400">
               <CheckCircle2 className="w-7 h-7" />
             </div>
 
             <div className="space-y-1">
-              <h3 className="text-lg font-black text-emerald-400">Item Saved Successfully!</h3>
+              <h3 className="text-base font-black text-emerald-400">Item Saved Successfully!</h3>
               <p className="text-xs text-slate-300">
-                <strong>{lastSubmittedOrderData.jewelleryItem}</strong> has been added for customer{' '}
-                <strong className="text-amber-300">{lastSubmittedOrderData.customerName}</strong> (Sheet #{lastSubmittedOrderData.orderSheetNo}).
+                <strong>{lastSubmittedOrderData.jewelleryItem}</strong> added for customer <strong className="text-amber-400">{lastSubmittedOrderData.customerName}</strong> (Sheet: <strong>{lastSubmittedOrderData.orderSheetNo}</strong>)
               </p>
             </div>
 
-            <div className="bg-[#111318] border border-slate-800 p-3 rounded-xl text-xs text-slate-300">
-              Do you want to add another jewellery item for <strong className="text-amber-400">{lastSubmittedOrderData.customerName}</strong> on the same order sheet?
+            <div className="bg-[#111318] border border-slate-800 rounded-xl p-3.5 text-xs text-slate-300">
+              Do you want to add another jewellery item for this same customer (<strong>{lastSubmittedOrderData.customerName}</strong>)?
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-              <button
-                onClick={handleAddAnotherItemSameCustomer}
-                className="w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black py-3 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-amber-500/20 cursor-pointer"
-              >
-                <PlusCircle className="w-4 h-4" /> + Add Another Item
-              </button>
-
+            <div className="grid grid-cols-2 gap-3 pt-1">
               <button
                 onClick={handleFinishAddingItems}
-                className="w-full bg-[#222630] hover:bg-[#2c3240] text-slate-200 border border-slate-700 font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold py-2.5 px-4 rounded-xl text-xs transition-all cursor-pointer"
               >
-                <Check className="w-4 h-4 text-emerald-400" /> Done (Go to Orders)
+                No, Done
+              </button>
+              <button
+                onClick={handleAddAnotherItemSameCustomer}
+                className="bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black py-2.5 px-4 rounded-xl text-xs transition-all shadow-lg shadow-amber-500/20 cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <PlusCircle className="w-4 h-4" /> Yes, Add Item
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* CLIENT PURCHASE HISTORY CRM MODAL */}
-      {selectedCustomerCRM && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-2xl w-full p-5 sm:p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-start border-b border-slate-800 pb-3 gap-2">
-              <div>
-                <h3 className="text-base sm:text-lg font-black text-amber-400">{selectedCustomerCRM.customerName}</h3>
-                <p className="text-xs text-slate-400 font-mono">Contact: {selectedCustomerCRM.contactNumber}</p>
-              </div>
-              <button onClick={() => setSelectedCustomerCRM(null)} className="text-slate-400 hover:text-white cursor-pointer">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold text-slate-400 uppercase">Complete Order History ({selectedCustomerCRM.ordersList.length})</h4>
-              <div className="space-y-2.5">
-                {selectedCustomerCRM.ordersList.map((ord, idx) => (
-                  <div key={idx} className="bg-[#111318] border border-slate-800/80 rounded-xl p-3.5 text-xs space-y-1.5">
-                    <div className="flex justify-between items-center gap-2">
-                      <span className="font-bold text-amber-400">{ord.orderSheetNo} — {ord.jewelleryItem}</span>
-                      <span className="px-2 py-0.5 bg-slate-800 text-slate-300 rounded text-[10px] shrink-0">
-                        {ord.productStatus || '--Not Assign--'}
-                      </span>
-                    </div>
-                    <p className="text-slate-400">
-                      Tag: <span className="font-mono">{ord.tagNumber}</span> | Purity: {ord.purity || 'N/A'} | DOD: {formatDDMM(ord.deliveryDate)}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="pt-4 border-t border-slate-800 space-y-3">
-              <h4 className="text-xs font-bold text-amber-400 uppercase flex items-center gap-1.5">
-                <Download className="w-4 h-4" /> Customer Order Slip (PDF)
-              </h4>
-
-              <div className="grid grid-cols-1 gap-3 pt-1">
-                <button
-                  onClick={() => generateCustomerPDFSlip(selectedCustomerCRM)}
-                  className="w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black py-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all shadow-lg shadow-amber-500/20 cursor-pointer"
-                >
-                  <Download className="w-4 h-4" /> Download Order Slip (PDF)
-                </button>
-              </div>
-            </div>
+      {/* FULL IMAGE PREVIEW LIGHTBOX MODAL */}
+      {previewImage && (
+        <div
+          onClick={() => setPreviewImage(null)}
+          className="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex items-center justify-center p-4 cursor-zoom-out"
+        >
+          <div className="relative max-w-3xl max-h-[90vh] flex flex-col items-center">
+            <button
+              onClick={() => setPreviewImage(null)}
+              className="absolute -top-10 right-0 bg-slate-800 hover:bg-slate-700 text-white p-2 rounded-full shadow-lg cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <img
+              src={previewImage}
+              alt="Full Size Product"
+              referrerPolicy="no-referrer"
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-full max-h-[85vh] object-contain rounded-2xl border-2 border-amber-500/40 shadow-2xl cursor-default"
+            />
           </div>
         </div>
       )}
 
-      {/* ASSIGN ORDER TO KARIGAR MODAL */}
-      {selectedOrderForKarigar && (
+      {/* LOGIN MODAL */}
+      {showLoginModal && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
-              <h3 className="text-base sm:text-lg font-black text-amber-400">Assign Order to Karigar</h3>
+              <h3 className="text-sm font-black text-amber-400 flex items-center gap-2">
+                <Lock className="w-4 h-4" /> Staff Authorization Login
+              </h3>
+              <button onClick={() => setShowLoginModal(false)} className="text-slate-400 hover:text-white cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 bg-[#111317] p-1 rounded-xl border border-slate-800">
+              <button
+                type="button"
+                onClick={() => { setLoginRoleCategory('ADMIN'); setLoginNameInput('Admin'); setLoginPinInput(''); }}
+                className={`py-1.5 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
+                  loginRoleCategory === 'ADMIN'
+                    ? 'bg-amber-500 text-slate-950 font-extrabold'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Admin
+              </button>
+              <button
+                type="button"
+                onClick={() => { setLoginRoleCategory('ORDER_PERSON'); setLoginNameInput('Amardeep'); setLoginPinInput(''); }}
+                className={`py-1.5 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
+                  loginRoleCategory === 'ORDER_PERSON'
+                    ? 'bg-amber-500 text-slate-950 font-extrabold'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Order Desk
+              </button>
+              <button
+                type="button"
+                onClick={() => { setLoginRoleCategory('SALESPERSON'); setLoginNameInput('Sohil'); setLoginPinInput(''); }}
+                className={`py-1.5 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
+                  loginRoleCategory === 'SALESPERSON'
+                    ? 'bg-amber-500 text-slate-950 font-extrabold'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Salesperson
+              </button>
+            </div>
+
+            <form onSubmit={handleLoginSubmit} className="space-y-4">
+              {loginRoleCategory === 'ORDER_PERSON' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Select Order Executive</label>
+                  <select
+                    value={loginNameInput}
+                    onChange={(e) => setLoginNameInput(e.target.value)}
+                    className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold cursor-pointer"
+                  >
+                    <option value="Amardeep">Amardeep</option>
+                    <option value="Gautam">Gautam</option>
+                  </select>
+                </div>
+              )}
+
+              {loginRoleCategory === 'SALESPERSON' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Select Salesperson</label>
+                  <select
+                    value={loginNameInput}
+                    onChange={(e) => setLoginNameInput(e.target.value)}
+                    className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold cursor-pointer"
+                  >
+                    <option value="Sohil">Sohil</option>
+                    <option value="Mohit">Mohit</option>
+                    <option value="Hema">Hema</option>
+                    <option value="Akansha">Akansha</option>
+                    <option value="Yogita">Yogita</option>
+                    <option value="Deepika">Deepika</option>
+                    <option value="Ziya">Ziya</option>
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Enter {loginRoleCategory === 'ADMIN' ? 'Admin' : loginNameInput} PIN
+                </label>
+                <input
+                  type="password"
+                  required
+                  placeholder="Enter PIN"
+                  value={loginPinInput}
+                  onChange={(e) => setLoginPinInput(e.target.value)}
+                  className="w-full bg-[#111318] border border-slate-700 rounded-xl px-3 py-2 text-sm text-white text-center font-mono tracking-widest"
+                  autoFocus
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black py-2.5 rounded-xl text-xs shadow-lg cursor-pointer"
+              >
+                Authorize & Unlock
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* KARIGAR PLACEMENT MODAL */}
+      {selectedOrderForKarigar && isAuthorizedToEdit && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center border-b border-slate-800 pb-3">
+              <h3 className="text-base font-black text-amber-400">
+                Assign Karigar ({selectedOrderForKarigar.orderSheetNo})
+              </h3>
               <button onClick={() => setSelectedOrderForKarigar(null)} className="text-slate-400 hover:text-white cursor-pointer">
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -5165,10 +5320,22 @@ export default function App() {
               <div>
                 <label className="block text-slate-300 font-semibold mb-1">Karigar Name *</label>
                 <input
-                  type="text"
                   name="karigarName"
+                  type="text"
                   required
-                  placeholder="e.g. Ramesh Karigar"
+                  defaultValue={selectedOrderForKarigar.karigarName}
+                  placeholder="e.g. Rajesh Karigar"
+                  className="w-full bg-[#111318] border border-slate-800 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">Karigar DOD *</label>
+                <input
+                  name="karigarDod"
+                  type="date"
+                  required
+                  defaultValue={extractDateOnly(selectedOrderForKarigar.karigarDod) === 'N/A' ? '' : extractDateOnly(selectedOrderForKarigar.karigarDod)}
                   className="w-full bg-[#111318] border border-slate-800 rounded-xl px-3 py-2 text-white"
                 />
               </div>
@@ -5177,8 +5344,8 @@ export default function App() {
                 <div>
                   <label className="block text-slate-300 font-semibold mb-1">Gold Weight (g)</label>
                   <input
-                    type="text"
                     name="goldWeight"
+                    type="text"
                     defaultValue={selectedOrderForKarigar['Gold Weight(g)'] || selectedOrderForKarigar.goldWeight || ''}
                     className="w-full bg-[#111318] border border-slate-800 rounded-xl px-3 py-2 text-white"
                   />
@@ -5186,8 +5353,8 @@ export default function App() {
                 <div>
                   <label className="block text-slate-300 font-semibold mb-1">Diamond Weight (ct)</label>
                   <input
-                    type="text"
                     name="diamondWeight"
+                    type="text"
                     defaultValue={selectedOrderForKarigar['Diamond Weight(ct)'] || selectedOrderForKarigar.diamondWeight || ''}
                     className="w-full bg-[#111318] border border-slate-800 rounded-xl px-3 py-2 text-white"
                   />
@@ -5198,18 +5365,17 @@ export default function App() {
                 <div>
                   <label className="block text-slate-300 font-semibold mb-1">Color Stone</label>
                   <input
-                    type="text"
                     name="colorStone"
+                    type="text"
                     defaultValue={selectedOrderForKarigar.colorStone || ''}
-                    placeholder="e.g. Emerald / Ruby"
                     className="w-full bg-[#111318] border border-slate-800 rounded-xl px-3 py-2 text-white"
                   />
                 </div>
                 <div>
                   <label className="block text-slate-300 font-semibold mb-1">Color Tone</label>
                   <input
-                    type="text"
                     name="colorTone"
+                    type="text"
                     defaultValue={selectedOrderForKarigar.colorTone || ''}
                     className="w-full bg-[#111318] border border-slate-800 rounded-xl px-3 py-2 text-white"
                   />
@@ -5220,8 +5386,8 @@ export default function App() {
                 <div>
                   <label className="block text-slate-300 font-semibold mb-1">Purity</label>
                   <input
-                    type="text"
                     name="purity"
+                    type="text"
                     defaultValue={selectedOrderForKarigar.purity || ''}
                     className="w-full bg-[#111318] border border-slate-800 rounded-xl px-3 py-2 text-white"
                   />
@@ -5229,8 +5395,8 @@ export default function App() {
                 <div>
                   <label className="block text-slate-300 font-semibold mb-1">Size</label>
                   <input
-                    type="text"
                     name="size"
+                    type="text"
                     defaultValue={selectedOrderForKarigar.size || ''}
                     className="w-full bg-[#111318] border border-slate-800 rounded-xl px-3 py-2 text-white"
                   />
@@ -5243,44 +5409,34 @@ export default function App() {
                   name="orderDescription"
                   rows="2"
                   defaultValue={selectedOrderForKarigar.orderDescription || ''}
-                  placeholder="Enter work instructions..."
                   className="w-full bg-[#111318] border border-slate-800 rounded-xl px-3 py-2 text-white"
                 ></textarea>
               </div>
 
               <div>
-                <label className="block text-slate-300 font-semibold mb-1">Alternation If Any</label>
+                <label className="block text-slate-300 font-semibold mb-1">Alteration Details</label>
                 <textarea
                   name="alterationDetails"
                   rows="2"
-                  placeholder="Specify any size adjustments, stone changes, etc..."
+                  defaultValue={selectedOrderForKarigar.alterationDetails || ''}
+                  placeholder="Enter any alterations..."
                   className="w-full bg-[#111318] border border-slate-800 rounded-xl px-3 py-2 text-white"
                 ></textarea>
-              </div>
-
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1">Karigar DOD (Target Date) *</label>
-                <input
-                  type="date"
-                  name="karigarDod"
-                  required
-                  className="w-full bg-[#111318] border border-slate-800 rounded-xl px-3 py-2 text-white"
-                />
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
                 <button
                   type="button"
                   onClick={() => setSelectedOrderForKarigar(null)}
-                  className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl cursor-pointer"
+                  className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-bold cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-black rounded-xl cursor-pointer"
+                  className="px-4 py-2 bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-black rounded-xl shadow-lg cursor-pointer"
                 >
-                  Generate Work Order
+                  Save & Generate Slip
                 </button>
               </div>
             </form>
@@ -5288,78 +5444,117 @@ export default function App() {
         </div>
       )}
 
-      {/* KARIGAR WORK ORDER WHATSAPP SLIP MODAL */}
+      {/* WHATSAPP SHARE MODAL */}
       {whatsappModalData && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
-              <h3 className="text-base sm:text-lg font-black text-emerald-400 flex items-center gap-2">
-                <Check className="w-5 h-5" /> Karigar Work Order Slip
+              <h3 className="text-base font-black text-emerald-400 flex items-center gap-2">
+                <Send className="w-4 h-4" /> Karigar WhatsApp Slip
               </h3>
               <button onClick={() => setWhatsappModalData(null)} className="text-slate-400 hover:text-white cursor-pointer">
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            {formatDriveUrl(whatsappModalData, 'w400') && (
-              <div className="flex justify-center">
-                <DriveImage
-                  order={whatsappModalData}
-                  size="w400"
-                  alt="Product"
-                  onClick={() => setPreviewImage(formatDriveUrl(whatsappModalData, 'w1600'))}
-                  className="w-28 h-28 rounded-xl object-cover border border-slate-700 shadow-lg cursor-pointer"
-                />
+            <div className="flex items-center gap-3 bg-[#111318] p-3 rounded-xl border border-slate-800">
+              <DriveImage
+                order={whatsappModalData}
+                size="w200"
+                onClick={() => setPreviewImage(formatDriveUrl(whatsappModalData, 'w1600'))}
+                className="w-16 h-16 rounded-xl object-cover bg-slate-900 border border-slate-700 shrink-0 cursor-pointer"
+              />
+              <div className="text-xs space-y-0.5">
+                <p className="font-black text-amber-400">{whatsappModalData.orderSheetNo}</p>
+                <p className="font-bold text-slate-200">{whatsappModalData.jewelleryItem}</p>
+                <p className="text-slate-400">Karigar: <strong className="text-emerald-400">{whatsappModalData.karigarName}</strong></p>
               </div>
-            )}
+            </div>
 
-            <pre className="bg-[#111318] border border-slate-800 p-4 rounded-xl text-xs text-slate-300 whitespace-pre-wrap font-mono leading-relaxed max-h-60 overflow-y-auto">
+            <pre className="bg-[#111318] border border-slate-800 rounded-xl p-3.5 text-xs text-slate-200 whitespace-pre-wrap font-sans max-h-60 overflow-y-auto">
               {buildWhatsAppMessage(whatsappModalData)}
             </pre>
 
-            <div className="grid grid-cols-1 gap-3">
-              <button
-                onClick={() => handleShareKarigarSlip(whatsappModalData)}
-                disabled={sharingSlip}
-                className="w-full bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 disabled:opacity-60 text-slate-950 font-black py-3 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-500/20 cursor-pointer"
-              >
-                <Send className="w-4 h-4" />
-                {sharingSlip ? 'Preparing Photo & Slip...' : 'Share Photo + Slip to WhatsApp'}
-              </button>
-
+            <div className="grid grid-cols-2 gap-2.5 pt-2">
               <button
                 onClick={() => {
                   navigator.clipboard.writeText(buildWhatsAppMessage(whatsappModalData));
-                  alert("✅ Work Order text copied to clipboard!");
+                  alert("✅ Karigar slip copied to clipboard!");
                 }}
-                className="w-full bg-[#222630] hover:bg-[#2c3240] text-slate-200 border border-slate-700 font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Copy className="w-3.5 h-3.5" /> Copy Text Only
+                <Copy className="w-3.5 h-3.5" /> Copy Text
+              </button>
+
+              <button
+                disabled={sharingSlip}
+                onClick={() => handleShareKarigarSlip(whatsappModalData)}
+                className="bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-slate-950 font-black py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" /> {sharingSlip ? 'Preparing...' : 'Share Slip'}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* FULL-SCREEN IMAGE LIGHTBOX PREVIEW MODAL */}
-      {previewImage && (
-        <div
-          onClick={() => setPreviewImage(null)}
-          className="fixed inset-0 bg-black/90 backdrop-blur-md z-50 flex items-center justify-center p-4 cursor-zoom-out"
-        >
-          <div onClick={(e) => e.stopPropagation()} className="relative max-w-3xl w-full flex flex-col items-center">
-            <button
-              onClick={() => setPreviewImage(null)}
-              className="self-end mb-2 bg-slate-800/90 hover:bg-red-500 text-white px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
-            >
-              <X className="w-4 h-4" /> Close
-            </button>
-            <img
-              src={previewImage}
-              alt="Jewellery Preview"
-              referrerPolicy="no-referrer"
-              className="max-h-[82vh] w-auto rounded-2xl border border-slate-700 shadow-2xl object-contain"
-            />
+      {/* CUSTOMER CRM HISTORY MODAL */}
+      {selectedCustomerCRM && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-[#181b22] border border-slate-800 rounded-2xl max-w-2xl w-full p-5 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base font-black text-amber-400">{selectedCustomerCRM.customerName}</h3>
+                <p className="text-xs text-slate-400 font-mono">{selectedCustomerCRM.contactNumber}</p>
+              </div>
+              <button onClick={() => setSelectedCustomerCRM(null)} className="text-slate-400 hover:text-white cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 max-h-80 overflow-y-auto">
+              {selectedCustomerCRM.ordersList.map((ord, i) => (
+                <div key={i} className="bg-[#111318] border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-3">
+                    <DriveImage
+                      order={ord}
+                      size="w200"
+                      onClick={() => setPreviewImage(formatDriveUrl(ord, 'w1600'))}
+                      className="w-12 h-12 rounded-lg object-cover bg-slate-900 border border-slate-700 shrink-0 cursor-pointer"
+                    />
+                    <div>
+                      <p className="font-black text-amber-400">{ord.orderSheetNo} ({ord.tagNumber})</p>
+                      <p className="font-bold text-slate-200">{ord.jewelleryItem} {ord.purity && `(${ord.purity})`}</p>
+                      <p className="text-[11px] text-slate-400">DOD: {formatDDMM(ord.deliveryDate)} | Adv: ₹{ord.advanceAmount || 0}</p>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[10px] font-bold">
+                    {ord.productStatus || '--Not Assign--'}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-3 border-t border-slate-800">
+              <button
+                onClick={() => generateCustomerPDFSlip(selectedCustomerCRM)}
+                className="bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black py-2.5 px-4 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
+              >
+                <Download className="w-4 h-4" /> Download Order Slip PDF
+              </button>
+
+              <button
+                onClick={() => {
+                  const msg = buildConsolidatedCustomerMessage(selectedCustomerCRM, selectedCustomerCRM.ordersList);
+                  const phone = normPhone(selectedCustomerCRM.contactNumber);
+                  const url = phone ? `https://wa.me/91${phone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+                  window.open(url, '_blank');
+                }}
+                className="bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-slate-950 font-black py-2.5 px-4 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
+              >
+                <Send className="w-4 h-4" /> Send Summary on WhatsApp
+              </button>
+            </div>
           </div>
         </div>
       )}
