@@ -847,23 +847,67 @@ export default function App() {
   };
 
   const handleStatusChange = async (targetOrder, newStatus) => {
-    if (newStatus.toLowerCase() === 'delivered' && !isAdminUser) {
-      alert("🔒 Access Restricted: Only Admins can set status to Delivered.");
-      return;
+  if (newStatus.toLowerCase() === 'delivered' && !isAdminUser) {
+    alert("🔒 Access Restricted: Only Admins can set status to Delivered.");
+    return;
+  }
+
+  if (!isAuthorizedToEdit) {
+    alert("🔒 Access Restricted: Please login as Admin or Order Desk to change product statuses.");
+    return;
+  }
+
+  const previousStatus = targetOrder.productStatus;
+  const updatedAt = Date.now();
+
+  setOrders(prev => prev.map(o =>
+    isSameOrderRow(o, targetOrder)
+      ? { ...o, productStatus: newStatus, _statusLockedUntil: updatedAt + 20000 }
+      : o
+  ));
+
+  try {
+    const payload = new URLSearchParams();
+    payload.append('action', 'updateStatus');
+    payload.append('rowIndex', targetOrder.rowIndex || '');
+    payload.append('orderSheetNo', targetOrder.orderSheetNo || '');
+    payload.append('customerName', targetOrder.customerName || '');
+    payload.append('contactNumber', targetOrder.contactNumber || '');
+    payload.append('tagNumber', targetOrder.tagNumber || '');
+    payload.append('jewelleryItem', targetOrder.jewelleryItem || '');
+    payload.append('productStatus', newStatus);
+
+    if (newStatus === 'Delivered') {
+      payload.append('orderStatus', 'Delivered');
+    } else if (newStatus === 'Ready but bill pending' && isAsItIsHmPendingType(targetOrder.orderType)) {
+      payload.append('orderStatus', 'Ready but bill pending');
     }
 
-    if (!isAuthorizedToEdit) {
-      alert("🔒 Access Restricted: Please login as Admin or Order Desk to change product statuses.");
-      return;
+    const res = await fetch(GOOGLE_SHEETS_API_URL, {
+      method: "POST",
+      body: payload
+    });
+
+    const text = await res.text();
+    let result = {};
+    try { result = JSON.parse(text); } catch (e) {}
+
+    if (!res.ok || result.status === 'error') {
+      throw new Error(result.message || `HTTP ${res.status}: ${text}`);
     }
 
-    const updatedAt = Date.now();
-
+    console.log("✅ Status updated in Sheet:", result);
+  } catch (err) {
+    console.error("Failed to update product status:", err);
+    alert("⚠️ Status update failed: " + err.message);
+    // Revert UI back to previous status if backend failed
     setOrders(prev => prev.map(o =>
       isSameOrderRow(o, targetOrder)
-        ? { ...o, productStatus: newStatus, _statusLockedUntil: updatedAt + 15000 }
+        ? { ...o, productStatus: previousStatus, _statusLockedUntil: 0 }
         : o
     ));
+  }
+};
 
     try {
   const payload = new URLSearchParams();
