@@ -441,15 +441,17 @@ export default function App() {
             const lowerStatus = rawStatus.toLowerCase();
             let normalizedStatus = rawStatus;
 
-            // Check Packed & Delivered FIRST so "AS IT IS (HM PENDING)" orders can advance to Packed/Delivered
+            // Respect the actual sheet status first; only default HM Pending orders when blank
             if (lowerStatus === 'delivered') {
               normalizedStatus = 'Delivered';
             } else if (lowerStatus === 'packed') {
               normalizedStatus = 'Packed';
-            } else if (lowerStatus.includes('bill pending') || isAsItIsHmPendingType(resolvedOrderType)) {
+            } else if (lowerStatus.includes('bill pending')) {
               normalizedStatus = 'Ready but bill pending';
             } else if (lowerStatus.includes('process')) {
               normalizedStatus = 'Under Process';
+            } else if (isAsItIsHmPendingType(resolvedOrderType) && !rawStatus) {
+              normalizedStatus = 'Ready but bill pending';
             }
 
             // Protect recent manual status changes for 20s so an overlapping sync doesn't revert them
@@ -468,6 +470,7 @@ export default function App() {
               ...serverOrder,
               initialGoldWeight: resolvedInitialGoldWeight,
               productStatus: normalizedStatus,
+              orderStatus: serverOrder.orderStatus || serverOrder['Order Status'] || localMatch?.orderStatus || '',
               customerName: toProperCase(serverOrder.customerName),
               jewelleryItem: toProperCase(serverOrder.jewelleryItem),
               karigarName: toProperCase(serverOrder.karigarName),
@@ -671,6 +674,8 @@ export default function App() {
 
     const isHmPending = isAsItIsHmPendingType(formData.orderType);
     const initialStatus = isHmPending ? 'Ready but bill pending' : '';
+    const initialOrderStatus = isHmPending ? 'Ready but bill pending' : 'Need Update';
+    const initialKarigar = isHmPending ? 'Ready Item / No Change' : '';
 
     const submissionData = {
       ...formData,
@@ -678,6 +683,8 @@ export default function App() {
       jewelleryItem: finalJewelleryItem,
       productImageLink: formData.imageBase64 || formData.imagePreviewLocal || '',
       productStatus: initialStatus,
+      orderStatus: initialOrderStatus,
+      karigarName: initialKarigar,
       _localTimestamp: Date.now()
     };
 
@@ -685,8 +692,9 @@ export default function App() {
       ...submissionData,
       isOn: isHmPending ? true : false,
       productStatus: initialStatus,
-      placingStatus: false,
-      karigarName: '',
+      orderStatus: initialOrderStatus,
+      placingStatus: isHmPending,
+      karigarName: initialKarigar,
       _fetchIndex: -999999,
     };
 
@@ -857,23 +865,30 @@ export default function App() {
     ));
 
     try {
-      const payload = new URLSearchParams();
-      payload.append('action', 'updateStatus');
-      payload.append('orderSheetNo', targetOrder.orderSheetNo || '');
-      payload.append('customerName', targetOrder.customerName || '');
-      payload.append('contactNumber', targetOrder.contactNumber || '');
-      payload.append('tagNumber', targetOrder.tagNumber || '');
-      payload.append('jewelleryItem', targetOrder.jewelleryItem || '');
-      payload.append('productStatus', newStatus);
+  const payload = new URLSearchParams();
+  payload.append('action', 'updateStatus');
+  payload.append('rowIndex', targetOrder.rowIndex || '');
+  payload.append('orderSheetNo', targetOrder.orderSheetNo || '');
+  payload.append('customerName', targetOrder.customerName || '');
+  payload.append('contactNumber', targetOrder.contactNumber || '');
+  payload.append('tagNumber', targetOrder.tagNumber || '');
+  payload.append('jewelleryItem', targetOrder.jewelleryItem || '');
+  payload.append('productStatus', newStatus);
+  // Sync Column V (Order Status) when Delivered or HM Pending
+  if (newStatus === 'Delivered') {
+    payload.append('orderStatus', 'Delivered');
+  } else if (newStatus === 'Ready but bill pending' && isAsItIsHmPendingType(targetOrder.orderType)) {
+    payload.append('orderStatus', 'Ready but bill pending');
+  }
 
-      await fetch(GOOGLE_SHEETS_API_URL, {
-        method: "POST",
-        body: payload
-      });
-    } catch (err) {
-      console.error("Failed to update product status:", err);
-      alert("⚠️ Status failed to sync with Google Sheets. Please check your internet connection.");
-    }
+  await fetch(GOOGLE_SHEETS_API_URL, {
+    method: "POST",
+    body: payload
+  });
+} catch (err) {
+  console.error("Failed to update product status:", err);
+  alert("⚠️ Status failed to sync with Google Sheets. Please check your internet connection.");
+}
   };
 
   const handleKarigarSubmit = async (e) => {
